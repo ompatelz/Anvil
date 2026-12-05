@@ -17,11 +17,11 @@ Build Anvil as a transparent terminal coding agent whose design is evaluated thr
 
 ## Work order
 
-1. Read `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/REQUIREMENTS.md`, and `docs/ROADMAP.md` before changing scope.
-2. Teach or explain prerequisites when requested. Do not assume the owner wants implementation just because a roadmap exists.
-3. Implement the smallest end-to-end slice that closes the next incomplete roadmap gate. Keep the first release deliberately narrow.
-4. Run the checks required by that gate. Report exact commands, results, revision, and remaining limits.
-5. Update requirements, evaluation notes, and portfolio wording when a contract or measured result changes.
+1. Read `README.md`, `docs/PROJECT_CONTEXT.md`, and the relevant evaluation and safety docs before changing scope.
+2. Teach or explain prerequisites when requested. Confirm scope against the project's current behavior and evaluation goals.
+3. Implement the smallest end-to-end slice that improves the working agent or produces useful evidence. Keep the first release deliberately narrow.
+4. Run the relevant checks. Report exact commands, results, revision, and remaining limits.
+5. Update project context, evaluation notes, and portfolio wording when behavior or measured results change.
 
 ## Non-negotiable evidence rules
 

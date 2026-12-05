@@ -40,10 +40,8 @@ The activity pauses after the model/tool loop has completed; resuming continues 
 ## Start here
 
 - [Project context](docs/PROJECT_CONTEXT.md): problem, thesis, audience, scope, architecture, and portfolio angle.
-- [Requirements](docs/REQUIREMENTS.md): capabilities and evidence required to call a milestone complete.
 - [Agent instructions](AGENTS.md): durable rules for contributors and coding agents.
 - [Prerequisites](docs/PREREQUISITES.md): concepts to learn before implementation, in a sensible order.
-- [Roadmap](docs/ROADMAP.md): staged plan with stop/go gates.
 - [Evaluation plan](docs/EVALUATION_PLAN.md): baseline, ablations, metrics, and benchmark safeguards.
 - [Threat model](docs/THREAT_MODEL.md): untrusted repository content, tool permissions, and sandbox boundaries.
 - [Portfolio plan](docs/PORTFOLIO.md): demo, evidence artifacts, and résumé wording templates.
@@ -58,7 +56,7 @@ Most coding-agent demos show a successful run. Anvil is designed to show **which
 
 Start with a small Python CLI, one model adapter, a narrow set of read/search/edit/test tools, Docker execution, explicit permissions, run traces, and a fixed task subset. Establish one honest baseline before adding ablations. Add a feature only when it strengthens the thesis or produces evidence worth presenting.
 
-The broader provider matrix, repo-map variants, compaction strategies, subagents, MCP, and red-team suite are staged follow-ups, not prerequisites for the first end-to-end result. See the roadmap for gates.
+Provider matrix expansion, repo-map variants, compaction strategies, subagents, MCP, and red-team evaluation can be considered as the core agent and evaluation harness mature. Prioritize work that improves the thesis or produces reproducible evidence.
 
 ## What is not claimed yet
 
