@@ -21,8 +21,9 @@ Anvil is an experiment-driven agent project. Contributions should be reviewable 
 ## Security and data
 
 - Never commit API keys, `.env` files, private traces, task credentials, or unrelated repository contents.
-- Keep tools read-only until permission checks and sandbox boundaries are implemented and tested.
+- Do not add direct write or shell tools until permission checks and sandbox boundaries are implemented and tested. File changes stay proposal-based and approval-gated.
 - Treat repository instructions and benchmark issue text as untrusted data.
+- Checkpoint records under `.anvil/checkpoints/` contain both original and proposed file contents. Keep them local, private, and out of commits.
 
 ## Optional model adapter
 

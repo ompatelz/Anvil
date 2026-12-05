@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import uuid
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ class RunResult:
 
 
 class Agent:
-    """Coordinate a model, read-only workspace tools, and an append-only trace."""
+    """Coordinate a model, bounded workspace tools, and an append-only trace."""
 
     def __init__(
         self,
@@ -191,7 +192,7 @@ class Agent:
                     data={"turn": turn, **self._tool_call_data(call)},
                 )
                 outcome = await asyncio.to_thread(
-                    self.tools.execute, call.name, call.arguments
+                    self.tools.execute, call.name, call.arguments, run_id=run_id
                 )
                 self.trace.emit(
                     run_id=run_id,
@@ -241,7 +242,19 @@ class Agent:
     def _tool_call_data(call: ToolCall | None) -> dict[str, object] | None:
         if call is None:
             return None
-        return {"call_id": call.call_id, "name": call.name, "arguments": call.arguments}
+        arguments = call.arguments
+        if call.name == "propose_file_edit" and isinstance(arguments.get("content"), str):
+            content = arguments["content"]
+            content_bytes = content.encode("utf-8", errors="replace")
+            safe_arguments = {
+                "path": arguments.get("path"),
+                "content_bytes": len(content_bytes),
+                "content_sha256": hashlib.sha256(content_bytes).hexdigest(),
+                "content_redacted": True,
+            }
+        else:
+            safe_arguments = arguments
+        return {"call_id": call.call_id, "name": call.name, "arguments": safe_arguments}
 
     @classmethod
     def _message_data(cls, message: Message) -> dict[str, object]:

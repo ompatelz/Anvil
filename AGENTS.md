@@ -7,7 +7,8 @@ Build Anvil as a transparent terminal coding agent whose design is evaluated thr
 ## Current state
 
 - The first mock-backed core is implemented: bounded async loop, scripted mock model, read-only workspace tools, JSONL traces, and unit tests. An optional LangChain chat-model adapter is covered with a fake model; no live provider call has been verified.
-- There is no editing/shell tool, permission prompt, Docker sandbox, or benchmark evidence yet.
+- Model runs can stage existing-file replacements as durable checkpoints. The CLI displays the diff, requires interactive approval, checks the original file hash, applies atomically, and supports undo. This is not a complete permission engine or sandbox.
+- There is no shell tool, Docker sandbox, or benchmark evidence yet.
 - The filename-based secret-path filter is heuristic, not complete; keep demos on disposable workspaces without sensitive content.
 - Treat the supplied Anvil project brief as the seed specification; the project documents refine its scope and acceptance gates.
 - The first target is Python repositories and a small, fixed public task subset.
@@ -45,7 +46,8 @@ Build Anvil as a transparent terminal coding agent whose design is evaluated thr
 ## Engineering principles
 
 - Use typed tool schemas, per-tool timeouts, bounded output, clear errors, stop conditions, and explicit cost/turn budgets.
-- Keep tools read-only until the permission engine and sandbox are implemented and tested.
+- Never let model output apply an edit directly. Stage proposals as checkpoints and require explicit human approval plus a matching base-file hash before apply.
+- Keep shell execution disabled until the permission engine and sandbox are implemented and tested.
 - Persist complete JSONL trajectories with prompt/config identity, model usage, costs, tool calls, permission choices, errors, and timing.
 - Make runs inspectable and replayable. Store the effective config and dated pricing inputs with each run.
 - Preserve a clean diff and support undo/checkpoints before broadening edit capabilities.
