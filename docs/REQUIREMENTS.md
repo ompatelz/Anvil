@@ -6,7 +6,7 @@
 
 ## Implemented slice (local branch)
 
-The initial mock-backed core has read-only `list_dir`, `read_file`, and `grep` tools; a deterministic mock model; a bounded async loop with turn, repeated-call, and model-timeout stops; and JSONL traces. This is groundwork only, not a usable issue-solving agent or completed P0 release. Secret-path blocking is filename-based and incomplete; only disposable non-sensitive workspaces are appropriate for current demos.
+The mock-backed core has read-only `list_dir`, `read_file`, and `grep` tools; a deterministic mock model; a bounded async loop with turn, tool-call, repeated-call, and model-timeout stops; and JSONL traces. An optional LangChain model adapter is tested with a fake chat model. This is groundwork only, not a usable issue-solving agent or completed P0 release. Secret-path blocking is filename-based and incomplete; only disposable non-sensitive workspaces are appropriate for current demos. No real provider has been called.
 
 ## Functional requirements
 

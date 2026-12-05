@@ -82,6 +82,10 @@ This gives the project more substance for AI infrastructure, applied AI, agent p
 
 The attached project brief proposes Python 3.12 and asyncio; Pydantic schemas; Typer or Click with Rich or Textual; tree-sitter and ripgrep; Docker for the initial sandbox; JSONL traces with SQLite indexing; pytest and Hypothesis; Ruff and mypy; and GitHub Actions. Confirm installed tooling and choose exact versions at build time. Keep these choices documented, but do not let stack setup delay the first mock-backed end-to-end slice.
 
+## Framework boundary
+
+Anvil keeps its own compact agent loop and tool dispatcher so its traces and ablations can observe each decision. The optional LangChain adapter normalizes provider chat models only. LangChain agent creation, LangGraph, and DeepAgents are not runtime dependencies today; the decision and revisit criteria are in [ADR 0001](decisions/0001-agent-framework-boundary.md).
+
 ## Risks
 
 - Benchmark execution and API spend can exceed a student-scale budget: begin with a small fixed subset and hard per-run caps.

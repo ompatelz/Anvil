@@ -33,6 +33,7 @@ class Message:
     name: str | None = None
     tool_call_id: str | None = None
     tool_call: ToolCall | None = None
+    tool_calls: tuple[ToolCall, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,17 @@ class ModelResponse:
 
     content: str = ""
     tool_call: ToolCall | None = None
+    tool_calls: tuple[ToolCall, ...] = ()
     usage: dict[str, int] | None = None
+
+    @property
+    def requested_tool_calls(self) -> tuple[ToolCall, ...]:
+        """Return normalized calls while keeping the single-call mock API simple."""
+        if self.tool_calls:
+            return self.tool_calls
+        if self.tool_call is not None:
+            return (self.tool_call,)
+        return ()
 
 
 class Model(Protocol):

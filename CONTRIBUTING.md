@@ -23,3 +23,7 @@ Anvil is an experiment-driven agent project. Contributions should be reviewable 
 - Never commit API keys, `.env` files, private traces, task credentials, or unrelated repository contents.
 - Keep tools read-only until permission checks and sandbox boundaries are implemented and tested.
 - Treat repository instructions and benchmark issue text as untrusted data.
+
+## Optional model adapter
+
+Install `.[test,openai]` to run the full adapter suite. The OpenAI CLI adapter requires `OPENAI_API_KEY` in the environment for actual model use. Never add credentials to code, traces, or example commands. The default mock demo and tests make no provider calls.

@@ -84,6 +84,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("completed", result.status)
             self.assertEqual(3, result.turns)
             self.assertEqual(3, len(model.calls))
+            self.assertEqual("system", model.calls[0][0].role)
+            self.assertEqual("user", model.calls[0][1].role)
             events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(list(range(1, len(events) + 1)), [event["seq"] for event in events])
             self.assertEqual("run_started", events[0]["type"])
@@ -145,6 +147,47 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual("timeout", result.status)
             self.assertIn("exceeded", result.final_message)
+
+    async def test_executes_multiple_calls_from_one_model_response(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "README.md").write_text("# Demo\n", encoding="utf-8")
+            response = ModelResponse(
+                tool_calls=(
+                    ToolCall("c1", "list_dir", {"path": "."}),
+                    ToolCall("c2", "read_file", {"path": "README.md"}),
+                )
+            )
+            model = MockModel(responses=(response, ModelResponse(content="Done.")))
+            trace_path = root / "trace.jsonl"
+            result = await Agent(
+                model=model,
+                tools=WorkspaceTools(root),
+                trace=JsonlTrace(trace_path),
+            ).run("Inspect the workspace")
+
+            events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual("completed", result.status)
+            self.assertEqual(2, result.turns)
+            self.assertEqual(2, sum(event["type"] == "tool_result" for event in events))
+
+    async def test_stops_before_exceeding_total_tool_call_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            response = ModelResponse(
+                tool_calls=(
+                    ToolCall("c1", "list_dir", {"path": "."}),
+                    ToolCall("c2", "list_dir", {"path": "."}),
+                )
+            )
+            result = await Agent(
+                model=MockModel(responses=(response,)),
+                tools=WorkspaceTools(root),
+                trace=JsonlTrace(root / "trace.jsonl"),
+                max_tool_calls=1,
+            ).run("Inspect the workspace")
+
+            self.assertEqual("max_tool_calls", result.status)
 
 
 if __name__ == "__main__":

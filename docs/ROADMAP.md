@@ -5,7 +5,7 @@ The full seed brief proposes roughly 12 weeks, overlapping with Proving Ground. 
 | Phase | Deliverable | Exit gate |
 |---|---|---|
 | 0. Prepare | Confirm Python/tooling, choose a target toy repository, write the threat boundary and spend cap. | **Complete for local development:** Python 3.14.6 is available; runtime is standard-library-only. No benchmark claims. |
-| 1. Mock-backed agent core | Streaming/event interface, deterministic mock model, trace schema, bounded agent loop, read/list/grep tools. | **Implemented locally:** CI workflow and nine unit tests added; first hosted CI run is pending. |
+| 1. Mock-backed agent core | Streaming/event interface, deterministic mock model, trace schema, bounded agent loop, read/list/grep tools. | **Implemented locally:** optional LangChain model adapter, CI workflow, and thirteen unit tests; fake adapter test only, no provider call. |
 | 2. Safe vertical slice | Docker command runner, permission engine, one real provider, one edit format, tests, checkpoint/undo. | Agent fixes a toy bug, tests it, produces a clean diff, and undo restores the original state. Denied tool calls do not execute. |
 | 3. Reproducible baseline | Fixed task subset, run manifests, task evaluator, cost report, failure taxonomy. | One baseline campaign completes with all attempts and costs included; task subset and limitations documented. |
 | 4. Edit-format ablation | Add whole-file and diff formats behind the same interface. | Paired comparison reports edit failures, retries, resolution, tokens/cost, and uncertainty. |
