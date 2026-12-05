@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from anvil.agent import Agent
+from anvil.models import MockModel, ModelResponse, ToolCall
+from anvil.tools import WorkspaceTools
+from anvil.trace import JsonlTrace
+
+
+class WorkspaceToolsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name)
+        (self.root / "src").mkdir()
+        (self.root / "src" / "hello.py").write_text("print('hello')\n", encoding="utf-8")
+        (self.root / ".env").write_text("TOKEN=do-not-read\n", encoding="utf-8")
+        self.tools = WorkspaceTools(self.root)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_read_list_and_grep_workspace_content(self) -> None:
+        self.assertIn("dir\tsrc", self.tools.execute("list_dir", {}).output)
+        self.assertEqual(
+            "print('hello')\n",
+            self.tools.execute("read_file", {"path": "src/hello.py"}).output,
+        )
+        self.assertIn(
+            "src/hello.py:1:print('hello')",
+            self.tools.execute("grep", {"query": "hello"}).output,
+        )
+
+    def test_blocks_paths_outside_workspace(self) -> None:
+        result = self.tools.execute("read_file", {"path": "../outside.txt"})
+        self.assertFalse(result.ok)
+        self.assertIn("escapes the workspace", result.output)
+
+    def test_blocks_likely_secret_file(self) -> None:
+        result = self.tools.execute("read_file", {"path": ".env"})
+        self.assertFalse(result.ok)
+        self.assertIn("secret files is blocked", result.output)
+        self.assertNotIn("TOKEN", result.output)
+
+    def test_blocks_paths_beneath_likely_secret_directory(self) -> None:
+        secret_dir = self.root / "secrets"
+        secret_dir.mkdir()
+        (secret_dir / "notes.txt").write_text("private", encoding="utf-8")
+        result = self.tools.execute("read_file", {"path": "secrets/notes.txt"})
+        self.assertFalse(result.ok)
+        self.assertNotIn("private", result.output)
+
+    def test_rejects_unknown_arguments_and_tools(self) -> None:
+        extra = self.tools.execute("read_file", {"path": "src/hello.py", "shell": "whoami"})
+        unknown = self.tools.execute("bash", {"command": "whoami"})
+        self.assertFalse(extra.ok)
+        self.assertFalse(unknown.ok)
+
+
+class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_executes_scripted_tool_calls_and_writes_ordered_trace(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "README.md").write_text("# Demo\n", encoding="utf-8")
+            trace_path = root / "runs" / "trace.jsonl"
+            model = MockModel(
+                responses=(
+                    ModelResponse(tool_call=ToolCall("c1", "list_dir", {"path": "."})),
+                    ModelResponse(tool_call=ToolCall("c2", "read_file", {"path": "README.md"})),
+                    ModelResponse(content="The README heading is Demo."),
+                )
+            )
+            agent = Agent(
+                model=model,
+                tools=WorkspaceTools(root),
+                trace=JsonlTrace(trace_path),
+            )
+
+            result = await agent.run("Inspect README.md")
+
+            self.assertEqual("completed", result.status)
+            self.assertEqual(3, result.turns)
+            self.assertEqual(3, len(model.calls))
+            events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(list(range(1, len(events) + 1)), [event["seq"] for event in events])
+            self.assertEqual("run_started", events[0]["type"])
+            self.assertEqual("run_finished", events[-1]["type"])
+            self.assertTrue(all(event["run_id"] == result.run_id for event in events))
+            self.assertEqual(2, sum(event["type"] == "tool_result" for event in events))
+
+    async def test_stops_at_turn_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            model = MockModel(
+                responses=(
+                    ModelResponse(tool_call=ToolCall("c1", "list_dir", {"path": "."})),
+                    ModelResponse(content="done"),
+                )
+            )
+            result = await Agent(
+                model=model,
+                tools=WorkspaceTools(root),
+                trace=JsonlTrace(root / "trace.jsonl"),
+                max_turns=1,
+            ).run("List this workspace")
+
+            self.assertEqual("max_turns", result.status)
+            self.assertEqual(1, result.turns)
+
+    async def test_stops_after_repeated_identical_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repeated = ModelResponse(tool_call=ToolCall("same", "list_dir", {"path": "."}))
+            model = MockModel(responses=(repeated, repeated, repeated, ModelResponse(content="done")))
+            result = await Agent(
+                model=model,
+                tools=WorkspaceTools(root),
+                trace=JsonlTrace(root / "trace.jsonl"),
+                max_repeated_tool_calls=2,
+            ).run("List this workspace")
+
+            self.assertEqual("no_progress", result.status)
+            self.assertEqual(3, result.turns)
+
+    async def test_stops_when_model_call_times_out(self) -> None:
+        class SlowModel:
+            model_name = "mock/slow"
+
+            async def complete(self, messages, tools):
+                import asyncio
+
+                await asyncio.sleep(1)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            result = await Agent(
+                model=SlowModel(),
+                tools=WorkspaceTools(root),
+                trace=JsonlTrace(root / "trace.jsonl"),
+                model_timeout_seconds=0.01,
+            ).run("wait")
+
+            self.assertEqual("timeout", result.status)
+            self.assertIn("exceeded", result.final_message)
+
+
+if __name__ == "__main__":
+    unittest.main()
