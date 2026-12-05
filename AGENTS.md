@@ -13,7 +13,7 @@ Build Anvil as a transparent terminal coding agent whose design is evaluated thr
 - Treat the supplied Anvil project brief as the seed specification; the project documents refine its scope and acceptance gates.
 - The first target is Python repositories and a small, fixed public task subset.
 - Recommended stack in the brief: Python 3.12, asyncio, Pydantic, Typer or Click, Rich or Textual, tree-sitter, ripgrep, Docker, JSONL traces, SQLite, pytest, Hypothesis, Ruff, mypy, and GitHub Actions. Confirm the environment and choose versions when implementation begins.
-- Keep Anvil's agent loop and tool execution custom for now. LangChain is an optional model/provider boundary; see the framework decision before adding an agent framework.
+- Keep Anvil's model/tool loop and tool execution custom. LangChain is the optional model/provider boundary; LangGraph is only the optional durable activity/approval layer. See the framework decision before expanding framework ownership.
 
 ## Work order
 

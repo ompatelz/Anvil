@@ -2,7 +2,7 @@
 
 **An eval-driven terminal coding agent: every major design choice is tested for what it does to task success, cost, and safety.**
 
-**Status: first approval-gated edit slice implemented locally.** The deterministic loop, optional LangChain model adapter, read-only inspection tools, persistent file-edit checkpoints, explicit CLI approval, stale-file checks, and undo are implemented. No live provider call, shell execution, sandbox, benchmark run, or measured result is claimed yet.
+**Status: durable approval activity implemented locally.** Anvil keeps its own model/tool loop and uses an optional LangGraph layer to persist activity state while a proposed edit waits for review. Checkpoints, explicit CLI approval, stale-file checks, and undo are implemented. No live provider call, shell execution, sandbox, benchmark run, or measured result is claimed yet.
 
 Anvil is a transparent, hackable **coding-agent harness** for Python repositories: it owns the agent loop, tool boundaries, traces, and experiment controls while letting model providers plug in behind an adapter. Its research contribution is the evidence around the agent: controlled ablations of edit formats, repository context, and history compaction, with **cost per resolved issue** as the headline efficiency measure and resolve rate as the quality guardrail.
 
@@ -12,28 +12,30 @@ Requires Python 3.12 or newer. From the repository root in PowerShell:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[test,openai]"
+.\.venv\Scripts\python.exe -m pip install -e ".[test]"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\anvil.exe --workspace . --trace .anvil/runs/demo.jsonl
 ```
 
 The final command runs a scripted demonstration, lists the workspace, reads `README.md`, and writes a JSONL trace beneath `.anvil/`. The mock response is fixed; no hosted model or API is used. Use a disposable workspace without sensitive content: the current filename-based secret filter is a convenience, not a complete data-loss-prevention system.
 
-The current harness is an early prototype: it uses a deterministic mock by default. With the optional OpenAI provider, Anvil can stage a complete replacement of an existing UTF-8 file, but the tool does not modify the workspace. Run `python -m pip install -e ".[test,openai]"`, set `OPENAI_API_KEY` in the environment, then run `anvil --model YOUR_MODEL_ID --task "..." --workspace .`. This makes billable API calls. The agent prints any pending checkpoint ID after the run.
+The current harness is an early prototype: it uses a deterministic mock by default. For model activities, install `python -m pip install -e ".[openai,workflow]"`, set `OPENAI_API_KEY` in the environment, then run `anvil --model YOUR_MODEL_ID --task "..." --workspace .`. This makes billable API calls. Anvil can stage one complete replacement of an existing UTF-8 file per activity, but the tool does not modify the workspace. If the agent proposes an edit, the activity pauses and prints its activity ID and checkpoint ID.
 
 Review and control a staged change from the workspace root:
 
 ```powershell
 anvil checkpoint list
 anvil checkpoint show CHECKPOINT_ID
-anvil checkpoint approve CHECKPOINT_ID
-# or reject it instead
+anvil resume ACTIVITY_ID
+# or reject a standalone checkpoint directly
 anvil checkpoint reject CHECKPOINT_ID
 # restore the original file after an applied change, if it has not changed since
 anvil checkpoint undo CHECKPOINT_ID
 ```
 
-`approve` shows the diff and requires an interactive `y`/`yes`. Applying is refused if the target file changed after the proposal was staged. Checkpoint files in `.anvil/checkpoints/` contain the original and proposed file contents so Anvil can recover and undo; keep this ignored local directory private and never commit it. The proposal contents are redacted from Anvil's new tool-call trace fields.
+`anvil resume` reloads the activity from the local LangGraph SQLite checkpointer, shows the diff, and requires an interactive `y`/`yes` before applying. A no response rejects the proposal. Applying is refused if the target file changed after it was staged. `anvil checkpoint approve CHECKPOINT_ID` remains available for standalone checkpoints, but model-run approvals should use `resume` so the activity state advances too.
+
+The activity pauses after the model/tool loop has completed; resuming continues its approval/apply lifecycle without rerunning the model. `.anvil/activities.sqlite` stores activity state, while `.anvil/checkpoints/` stores the original and proposed file contents for review and undo. Keep both ignored local paths private and never commit them. Proposed edit contents are redacted from the new tool-call trace fields.
 
 ## Start here
 

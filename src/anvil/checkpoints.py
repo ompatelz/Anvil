@@ -152,6 +152,13 @@ class CheckpointStore:
 
     def approve_and_apply(self, checkpoint_id: str, *, confirmed: bool) -> Checkpoint:
         checkpoint = self.get(checkpoint_id)
+        if checkpoint.status == "applied":
+            target = self._target(checkpoint.path)
+            if self._sha256(target.read_bytes()) == checkpoint.proposed_sha256:
+                return checkpoint
+            stale = self._with_status(checkpoint, "stale")
+            self._save(stale)
+            raise CheckpointError("applied file changed; refusing to replay this checkpoint")
         if checkpoint.status == "pending":
             if not confirmed:
                 raise CheckpointError("explicit approval is required before applying a checkpoint")
@@ -200,6 +207,8 @@ class CheckpointStore:
 
     def reject(self, checkpoint_id: str) -> Checkpoint:
         checkpoint = self.get(checkpoint_id)
+        if checkpoint.status == "rejected":
+            return checkpoint
         if checkpoint.status not in {"pending", "approved"}:
             raise CheckpointError(f"checkpoint is {checkpoint.status}; it cannot be rejected")
         rejected = self._with_status(checkpoint, "rejected")

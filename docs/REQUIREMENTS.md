@@ -6,7 +6,7 @@
 
 ## Implemented slice (local branch)
 
-The core has read-only `list_dir`, `read_file`, and `grep` tools; a deterministic mock model; a bounded async loop with turn, tool-call, repeated-call, and model-timeout stops; and JSONL traces. An optional LangChain model adapter is tested with a fake chat model. Model runs can stage a full replacement for an existing UTF-8 file in a durable checkpoint; the CLI displays its diff and requires interactive approval before atomic apply. Stale-file checks and undo are implemented. This is still an early slice, not a sandboxed issue-solving agent or completed P0 release. Secret-path blocking is filename-based and incomplete; only disposable non-sensitive workspaces are appropriate. No real provider has been called.
+The core has read-only inspection tools; a deterministic mock model; a bounded async loop; JSONL traces; and an optional LangChain model adapter. Model activities use an optional LangGraph/SQLite workflow layer to persist activity state while awaiting approval; after the agent finishes proposing one replacement, `anvil resume` restores the approval step without rerunning the model. Apply remains explicit, hash-guarded, atomic, and undoable. This is still not a sandboxed issue-solving agent or completed P0 release. Secret-path blocking is filename-based and incomplete; only disposable non-sensitive workspaces are appropriate. No real provider has been called.
 
 ## Functional requirements
 
@@ -17,7 +17,7 @@ The core has read-only `list_dir`, `read_file`, and `grep` tools; a deterministi
 | FR-03 | P0 | Run repository commands in a resource-limited Docker sandbox. | Integration test verifies workspace access, timeouts, output caps, and configured network policy. |
 | FR-04 | P0 | Route every proposed tool call through allow/ask/deny permissions. | Tests show denied calls never execute and every decision appears in the trace. |
 | FR-05 | P0 | Support one model adapter and a deterministic mock adapter for tests. | Mock-backed loop is reliable in CI; provider smoke has a cost cap and no secrets in output. |
-| FR-06 | P0 | Stage one edit strategy as a checkpoint; require explicit approval before apply and support undo. | Unit tests cover no-write staging, reviewed diff, approval, stale-file refusal, rejection, and undo. Still required: sandboxed toy issue end-to-end test and clean-diff evidence. |
+| FR-06 | P0 | Stage one edit strategy as a checkpoint; require explicit approval before apply and support undo. | Unit tests cover no-write staging, reviewed diff, approval, SQLite activity resume after graph reopen, stale-file refusal, rejection, and undo. Still required: sandboxed toy issue end-to-end test and clean-diff evidence. |
 | FR-07 | P0 | Persist a complete JSONL trace and effective run configuration. | Trace records model/prompt/config identity, calls, tools, permissions, tokens, cost, latency, errors, and final status. |
 | FR-08 | P0 | Enforce stop conditions: turn, token/cost, timeout, interruption, and repeated no-progress limits. | Each stop condition has a test with a clear terminal reason. |
 | FR-09 | P0 | Report cost, tokens, latency, turns, edit failures, outcome, and failure category. | Summary reconciles with trace events and dated pricing data. |

@@ -116,6 +116,12 @@ class WorkspaceTools:
                 content = arguments.get("content")
                 if not isinstance(path, str) or not isinstance(content, str):
                     raise ValueError("path and content must be strings")
+                if run_id and any(
+                    item.run_id == run_id for item in self.checkpoints.list()
+                ):
+                    raise ValueError(
+                        "this activity already has an edit proposal; review it before starting another run"
+                    )
                 checkpoint = self.checkpoints.stage(path, content, run_id=run_id)
                 output = (
                     f"Proposal saved as checkpoint {checkpoint.checkpoint_id}. "

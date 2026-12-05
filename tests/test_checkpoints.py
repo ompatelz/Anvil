@@ -123,6 +123,24 @@ class CheckpointStoreTests(unittest.TestCase):
         self.assertEqual("print('before')\n", self.target.read_text(encoding="utf-8"))
         self.assertEqual(1, len(tools.checkpoints.list()))
 
+    def test_activity_can_stage_only_one_proposal(self) -> None:
+        tools = WorkspaceTools(self.root, enable_edit_proposals=True)
+        first = tools.execute(
+            "propose_file_edit",
+            {"path": "app.py", "content": "print('first')\n"},
+            run_id="single-proposal-run",
+        )
+        second = tools.execute(
+            "propose_file_edit",
+            {"path": "app.py", "content": "print('second')\n"},
+            run_id="single-proposal-run",
+        )
+
+        self.assertTrue(first.ok)
+        self.assertFalse(second.ok)
+        self.assertIn("already has an edit proposal", second.output)
+        self.assertEqual(1, len(tools.checkpoints.list()))
+
     def test_proposal_content_is_redacted_from_trace(self) -> None:
         trace_path = self.root / "trace.jsonl"
         proposed = "print('private proposed content')\n"
