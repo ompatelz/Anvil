@@ -1,4 +1,4 @@
-"""Durable, approval-gated checkpoints for single-file text replacements."""
+"""Durable, approval-gated checkpoints for single-file edits and additions."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ class Checkpoint:
     checkpoint_id: str
     run_id: str | None
     path: str
+    base_exists: bool
     base_sha256: str
     proposed_sha256: str
     base_content: bytes
@@ -50,10 +51,9 @@ class CheckpointStore:
     def stage(self, path: str, proposed_text: str, *, run_id: str | None = None) -> Checkpoint:
         if not isinstance(proposed_text, str):
             raise CheckpointError("proposed content must be text")
-        target = self._target(path)
-        if not target.is_file():
-            raise CheckpointError("only existing files can be edited in this release")
-        before = target.read_bytes()
+        target = self._target(path, allow_missing=True)
+        base_exists = target.exists()
+        before = target.read_bytes() if base_exists else b""
         if len(before) > _MAX_FILE_BYTES:
             raise CheckpointError("file exceeds the 256 KB checkpoint limit")
         try:
@@ -76,6 +76,7 @@ class CheckpointStore:
             checkpoint_id=str(uuid.uuid4()),
             run_id=run_id,
             path=target.relative_to(self.workspace).as_posix(),
+            base_exists=base_exists,
             base_sha256=self._sha256(before),
             proposed_sha256=self._sha256(after),
             base_content=before,
@@ -95,6 +96,7 @@ class CheckpointStore:
                 checkpoint_id=data["checkpoint_id"],
                 run_id=data.get("run_id"),
                 path=data["path"],
+                base_exists=data.get("base_exists", True),
                 base_sha256=data["base_sha256"],
                 proposed_sha256=data["proposed_sha256"],
                 base_content=base64.b64decode(data["base_content"], validate=True),
@@ -112,7 +114,8 @@ class CheckpointStore:
             checkpoint.checkpoint_id != checkpoint_id
             or self._sha256(checkpoint.base_content) != checkpoint.base_sha256
             or self._sha256(checkpoint.proposed_content) != checkpoint.proposed_sha256
-            or data.get("schema_version") != 1
+            or data.get("schema_version") not in {1, 2}
+            or not isinstance(checkpoint.base_exists, bool)
             or not isinstance(checkpoint.status, str)
             or checkpoint.status not in {"pending", "approved", "applied", "rejected", "stale", "undone"}
             or not checkpoint.history
@@ -141,7 +144,7 @@ class CheckpointStore:
             difflib.unified_diff(
                 before,
                 after,
-                fromfile=f"a/{checkpoint.path}",
+                fromfile=f"a/{checkpoint.path}" if checkpoint.base_exists else "/dev/null",
                 tofile=f"b/{checkpoint.path}",
                 lineterm="",
             )
@@ -167,9 +170,15 @@ class CheckpointStore:
         elif checkpoint.status != "approved":
             raise CheckpointError(f"checkpoint is {checkpoint.status}; only pending or approved checkpoints can apply")
 
-        target = self._target(checkpoint.path)
-        current = target.read_bytes()
-        if self._sha256(current) == checkpoint.proposed_sha256:
+        target = self._target(checkpoint.path, allow_missing=True)
+        current_exists = target.exists()
+        current = target.read_bytes() if current_exists else b""
+        already_applied = current_exists and self._sha256(current) == checkpoint.proposed_sha256
+        if current_exists != checkpoint.base_exists and not already_applied:
+            stale = self._with_status(checkpoint, "stale")
+            self._save(stale)
+            raise CheckpointError("target existence changed after checkpoint creation; refusing to overwrite it")
+        if already_applied:
             applied = self._with_status(checkpoint, "applied")
             self._save(applied)
             return applied
@@ -177,6 +186,12 @@ class CheckpointStore:
             stale = self._with_status(checkpoint, "stale")
             self._save(stale)
             raise CheckpointError("file changed after checkpoint creation; refusing to overwrite it")
+
+        if not checkpoint.base_exists:
+            self._create_new_file(target, checkpoint.proposed_content)
+            applied = self._with_status(checkpoint, "applied")
+            self._save(applied)
+            return applied
 
         temp_name: str | None = None
         try:
@@ -229,6 +244,11 @@ class CheckpointStore:
             stale = self._with_status(checkpoint, "stale")
             self._save(stale)
             raise CheckpointError("file changed after apply; refusing to overwrite it during undo")
+        if not checkpoint.base_exists:
+            target.unlink()
+            undone = self._with_status(checkpoint, "undone")
+            self._save(undone)
+            return undone
         try:
             self._atomic_replace(
                 target,
@@ -243,7 +263,7 @@ class CheckpointStore:
         self._save(undone)
         return undone
 
-    def _target(self, raw_path: str) -> Path:
+    def _target(self, raw_path: str, *, allow_missing: bool = False) -> Path:
         if not isinstance(raw_path, str) or not raw_path.strip():
             raise CheckpointError("path must be a non-empty relative string")
         relative = Path(raw_path)
@@ -255,16 +275,20 @@ class CheckpointStore:
             raise CheckpointError("editing likely secret files is blocked")
         target = self.workspace / relative
         try:
-            target.resolve(strict=True).relative_to(self.workspace)
+            target.resolve(strict=not allow_missing).relative_to(self.workspace)
         except (OSError, ValueError) as exc:
-            raise CheckpointError("path is missing or escapes the workspace") from exc
+            raise CheckpointError("path escapes the workspace or its parent is missing") from exc
         current = self.workspace
         for part in relative.parts:
             current = current / part
             if current.is_symlink():
                 raise CheckpointError("editing paths that contain symlinks is blocked")
-        if not target.is_file():
+        if target.exists() and not target.is_file():
+            raise CheckpointError("target is not a regular file")
+        if not allow_missing and not target.is_file():
             raise CheckpointError("only existing regular files can be edited")
+        if allow_missing and not target.parent.is_dir():
+            raise CheckpointError("parent directory must already exist")
         return target
 
     def _checkpoint_path(self, checkpoint_id: str) -> Path:
@@ -289,10 +313,11 @@ class CheckpointStore:
     def _save(self, checkpoint: Checkpoint) -> None:
         self._ensure_directory()
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "checkpoint_id": checkpoint.checkpoint_id,
             "run_id": checkpoint.run_id,
             "path": checkpoint.path,
+            "base_exists": checkpoint.base_exists,
             "base_sha256": checkpoint.base_sha256,
             "proposed_sha256": checkpoint.proposed_sha256,
             "base_content": base64.b64encode(checkpoint.base_content).decode("ascii"),
@@ -328,6 +353,7 @@ class CheckpointStore:
             checkpoint_id=checkpoint.checkpoint_id,
             run_id=checkpoint.run_id,
             path=checkpoint.path,
+            base_exists=checkpoint.base_exists,
             base_sha256=checkpoint.base_sha256,
             proposed_sha256=checkpoint.proposed_sha256,
             base_content=checkpoint.base_content,
@@ -336,6 +362,26 @@ class CheckpointStore:
             created_at=checkpoint.created_at,
             history=history,
         )
+
+    @staticmethod
+    def _create_new_file(path: Path, content: bytes) -> None:
+        temp_name: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, delete=False) as stream:
+                temp_name = stream.name
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temp_name, path)
+            except FileExistsError as exc:
+                raise CheckpointError("target was created while approval was pending") from exc
+        finally:
+            if temp_name is not None:
+                try:
+                    os.unlink(temp_name)
+                except FileNotFoundError:
+                    pass
 
     @staticmethod
     def _atomic_replace(path: Path, content: bytes, *, expected_sha256: str) -> None:

@@ -45,6 +45,37 @@ class CheckpointStoreTests(unittest.TestCase):
         self.assertEqual(b"print('after')\r\n", checkpoint.proposed_content)
         self.assertIn("+print('after')", self.store.diff(checkpoint.checkpoint_id))
 
+    def test_new_file_is_only_created_after_approval_and_undo_removes_it(self) -> None:
+        new_file = self.root / "pkg" / "new_module.py"
+        (self.root / "pkg").mkdir()
+
+        checkpoint = self.store.stage("pkg/new_module.py", "value = 42\n")
+
+        self.assertFalse(new_file.exists())
+        self.assertFalse(checkpoint.base_exists)
+        self.assertIn("--- /dev/null", self.store.diff(checkpoint.checkpoint_id))
+        with self.assertRaisesRegex(CheckpointError, "explicit approval"):
+            self.store.approve_and_apply(checkpoint.checkpoint_id, confirmed=False)
+        self.assertFalse(new_file.exists())
+
+        applied = self.store.approve_and_apply(checkpoint.checkpoint_id, confirmed=True)
+        self.assertEqual("applied", applied.status)
+        self.assertEqual("value = 42\n", new_file.read_text(encoding="utf-8"))
+
+        undone = self.store.undo(checkpoint.checkpoint_id)
+        self.assertEqual("undone", undone.status)
+        self.assertFalse(new_file.exists())
+
+    def test_new_file_rejects_target_created_while_waiting_for_approval(self) -> None:
+        new_file = self.root / "new_module.py"
+        checkpoint = self.store.stage("new_module.py", "value = 42\n")
+        new_file.write_text("human content\n", encoding="utf-8")
+
+        with self.assertRaisesRegex(CheckpointError, "existence changed"):
+            self.store.approve_and_apply(checkpoint.checkpoint_id, confirmed=True)
+        self.assertEqual("human content\n", new_file.read_text(encoding="utf-8"))
+        self.assertEqual("stale", self.store.get(checkpoint.checkpoint_id).status)
+
     def test_apply_requires_explicit_approval_and_undo_restores_original(self) -> None:
         checkpoint = self.store.stage("app.py", "print('after')\n")
 
