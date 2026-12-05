@@ -14,7 +14,7 @@ The demo should show a complete story, not just a fast successful response.
 ## Evidence package
 
 - README with pitch, current status, one result graphic, benchmark subset description, setup, reproduction command, and limitations.
-- `docs/PROJECT_CONTEXT.md` and `docs/REQUIREMENTS.md` for scope and acceptance criteria.
+- `docs/PROJECT_CONTEXT.md` for the project thesis, scope, and current status.
 - `docs/EVALUATION_PLAN.md` plus a results report with task-level aggregates, intervals, failure categories, costs, and ablations.
 - A sample JSONL trace and run manifest that can be inspected without credentials.
 - Threat model and red-team outcomes, including attacks that were not blocked.

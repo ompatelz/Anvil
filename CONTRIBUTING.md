@@ -27,4 +27,4 @@ Anvil is an experiment-driven agent project. Contributions should be reviewable 
 
 ## Optional model adapter
 
-Install `.[test,openai]` to run the full adapter suite. The OpenAI CLI adapter requires `OPENAI_API_KEY` in the environment for actual model use. Never add credentials to code, traces, or example commands. The default mock demo and tests make no provider calls.
+Install `.[test]` to run the full adapter and durable-activity suite. The OpenAI CLI adapter requires the separate `openai` extra and `OPENAI_API_KEY` for actual model use. Model activities also require the separate `workflow` extra. Never add credentials to code, traces, or example commands. The default mock demo and tests make no provider calls.

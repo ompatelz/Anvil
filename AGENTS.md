@@ -13,15 +13,15 @@ Build Anvil as a transparent terminal coding agent whose design is evaluated thr
 - Treat the supplied Anvil project brief as the seed specification; the project documents refine its scope and acceptance gates.
 - The first target is Python repositories and a small, fixed public task subset.
 - Recommended stack in the brief: Python 3.12, asyncio, Pydantic, Typer or Click, Rich or Textual, tree-sitter, ripgrep, Docker, JSONL traces, SQLite, pytest, Hypothesis, Ruff, mypy, and GitHub Actions. Confirm the environment and choose versions when implementation begins.
-- Keep Anvil's agent loop and tool execution custom for now. LangChain is an optional model/provider boundary; see the framework decision before adding an agent framework.
+- Keep Anvil's model/tool loop and tool execution custom. LangChain is the optional model/provider boundary; LangGraph is only the optional durable activity/approval layer. See the framework decision before expanding framework ownership.
 
 ## Work order
 
-1. Read `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/REQUIREMENTS.md`, and `docs/ROADMAP.md` before changing scope.
-2. Teach or explain prerequisites when requested. Do not assume the owner wants implementation just because a roadmap exists.
-3. Implement the smallest end-to-end slice that closes the next incomplete roadmap gate. Keep the first release deliberately narrow.
-4. Run the checks required by that gate. Report exact commands, results, revision, and remaining limits.
-5. Update requirements, evaluation notes, and portfolio wording when a contract or measured result changes.
+1. Read `README.md`, `docs/PROJECT_CONTEXT.md`, and the relevant evaluation and safety docs before changing scope.
+2. Teach or explain prerequisites when requested. Confirm scope against the project's current behavior and evaluation goals.
+3. Implement the smallest end-to-end slice that improves the working agent or produces useful evidence. Keep the first release deliberately narrow.
+4. Run the relevant checks. Report exact commands, results, revision, and remaining limits.
+5. Update project context, evaluation notes, and portfolio wording when behavior or measured results change.
 
 ## Non-negotiable evidence rules
 

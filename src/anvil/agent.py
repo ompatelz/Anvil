@@ -67,10 +67,10 @@ class Agent:
         self.max_tool_calls = max_tool_calls
         self.system_prompt = system_prompt
 
-    async def run(self, task: str) -> RunResult:
+    async def run(self, task: str, *, run_id: str | None = None) -> RunResult:
         if not task.strip():
             raise ValueError("task must not be empty")
-        run_id = str(uuid.uuid4())
+        run_id = run_id or str(uuid.uuid4())
         messages = [
             Message(role="system", content=self.system_prompt),
             Message(role="user", content=task),

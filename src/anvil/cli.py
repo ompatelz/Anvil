@@ -5,15 +5,17 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
 from .checkpoints import CheckpointError, CheckpointStore
 from .langchain_model import LangChainModel
-from .models import MockModel, ModelResponse, ToolCall
+from .models import MockModel, Model, ModelResponse, ToolCall
 from .tools import WorkspaceTools
 from .trace import JsonlTrace
+from .workflow import open_activity_graph
 
 EDIT_PROPOSAL_SYSTEM_PROMPT = (
     "You are Anvil, a coding assistant for the current workspace. Use read-only tools to inspect "
@@ -45,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         help=(
-            "optional OpenAI model identifier; requires the openai extra and may incur API costs"
+            "optional OpenAI model identifier; requires openai and workflow extras and may incur API costs"
         ),
     )
     parser.add_argument(
@@ -67,19 +69,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
     if raw_args and raw_args[0] == "checkpoint":
         return _run_checkpoint_command(raw_args[1:])
+    if raw_args and raw_args[0] == "resume":
+        return _resume_activity_command(raw_args[1:])
     args = build_parser().parse_args(raw_args)
     if args.model:
         try:
             from langchain_openai import ChatOpenAI
         except ImportError as exc:
             raise SystemExit(
-                'Install Anvil with `pip install -e ".[openai]"` before using --model.'
+                'Install Anvil with `pip install -e ".[openai,workflow]"` before using --model.'
             ) from exc
         model = LangChainModel(
             ChatOpenAI(model=args.model, timeout=args.model_timeout, max_retries=0),
             model_name=f"openai/{args.model}",
         )
         task = args.task
+        return _run_model_activity(args, task, model)
     else:
         model = MockModel(
             responses=(
@@ -116,6 +121,45 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0 if result.status == "completed" else 1
 
 
+def _run_model_activity(args: argparse.Namespace, task: str, model: Model) -> int:
+    workspace = args.workspace.resolve(strict=True)
+    CheckpointStore(workspace).list()  # Create and validate the private .anvil directory.
+    activity_id = str(uuid.uuid4())
+    trace_path = args.trace.resolve()
+
+    try:
+        with open_activity_graph(
+            database_path=workspace / ".anvil" / "activities.sqlite",
+            model_factory=lambda _state: model,
+        ) as graph:
+            result = graph.invoke(
+                {
+                    "activity_id": activity_id,
+                    "workspace": str(workspace),
+                    "task": task,
+                    "trace_path": str(trace_path),
+                    "max_turns": args.max_turns,
+                    "model_timeout_seconds": args.model_timeout,
+                },
+                {"configurable": {"thread_id": activity_id}},
+                durability="sync",
+            )
+    except (CheckpointError, OSError, RuntimeError, ValueError) as exc:
+        print(f"activity error: {exc}", file=sys.stderr)
+        return 2
+
+    print(result.get("final_message", ""))
+    print(f"activity: {activity_id}")
+    print(f"status: {result.get('status', 'unknown')}")
+    print(f"turns: {result.get('turns', 0)}")
+    print(f"trace: {trace_path}")
+    if result.get("__interrupt__"):
+        checkpoint_id = result.get("proposal_id")
+        print(f"pending checkpoint: {checkpoint_id}")
+        print(f"resume with: anvil resume {activity_id} --workspace {workspace}")
+    return 0 if result.get("status") in {"completed", "awaiting_approval"} else 1
+
+
 def _run_checkpoint_command(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="anvil checkpoint")
     actions = parser.add_subparsers(dest="action", required=True)
@@ -133,7 +177,8 @@ def _run_checkpoint_command(argv: Sequence[str]) -> int:
             if not checkpoints:
                 print("No checkpoints.")
             for checkpoint in checkpoints:
-                print(f"{checkpoint.checkpoint_id}\t{checkpoint.status}\t{checkpoint.path}")
+                run = f"\trun={checkpoint.run_id}" if checkpoint.run_id else ""
+                print(f"{checkpoint.checkpoint_id}\t{checkpoint.status}\t{checkpoint.path}{run}")
             return 0
 
         checkpoint = store.get(args.checkpoint_id)
@@ -172,3 +217,63 @@ def _run_checkpoint_command(argv: Sequence[str]) -> int:
         print(f"checkpoint error: {exc}", file=sys.stderr)
         return 2
     return 2
+
+
+def _resume_activity_command(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(prog="anvil resume")
+    parser.add_argument("activity_id")
+    parser.add_argument("--workspace", type=Path, default=Path.cwd())
+    args = parser.parse_args(list(argv))
+    try:
+        from langgraph.types import Command
+
+        workspace = args.workspace.resolve(strict=True)
+        store = CheckpointStore(workspace)
+        store.list()  # Create and validate the private .anvil directory.
+
+        def unavailable_model(_state):
+            raise RuntimeError("the paused activity unexpectedly requested a new model call")
+
+        config = {"configurable": {"thread_id": args.activity_id}}
+        with open_activity_graph(
+            database_path=workspace / ".anvil" / "activities.sqlite",
+            model_factory=unavailable_model,
+        ) as graph:
+            snapshot = graph.get_state(config)
+            state = snapshot.values
+            checkpoint_id = state.get("proposal_id")
+            if not checkpoint_id or "approval" not in snapshot.next:
+                print(f"activity status: {state.get('status', 'not found or already complete')}")
+                return 0 if state else 2
+
+            checkpoint = store.get(checkpoint_id)
+            print(f"activity: {args.activity_id}")
+            print(f"checkpoint: {checkpoint_id} ({checkpoint.path})")
+            print(store.diff(checkpoint_id), end="")
+            try:
+                answer = input("Approve and apply this change? [y/N] ").strip().casefold()
+            except EOFError:
+                answer = ""
+            approved = answer in {"y", "yes"}
+            result = graph.invoke(
+                Command(
+                    resume={
+                        "checkpoint_id": checkpoint_id,
+                        "approved": approved,
+                    }
+                ),
+                config,
+                durability="sync",
+            )
+        print(f"activity status: {result.get('status', 'unknown')}")
+        if approved:
+            print(f"applied checkpoint: {checkpoint_id}")
+        else:
+            print(f"rejected checkpoint: {checkpoint_id}")
+        return 0 if result.get("status") in {"completed", "rejected"} else 1
+    except ImportError as exc:
+        print("resume requires the optional workflow extra; install Anvil with `.[workflow]`.", file=sys.stderr)
+        return 2
+    except (CheckpointError, OSError, RuntimeError, ValueError) as exc:
+        print(f"resume error: {exc}", file=sys.stderr)
+        return 2
