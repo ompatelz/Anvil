@@ -2,7 +2,7 @@
 
 **An eval-driven terminal coding agent: every major design choice is tested for what it does to task success, cost, and safety.**
 
-**Status: first mock-backed core implemented.** The deterministic loop, timeout/turn bounds, read-only workspace tools, and optional LangChain model adapter are implemented and locally tested. No live provider call, code editing, shell execution, sandbox, benchmark run, or measured result is claimed yet.
+**Status: first approval-gated edit slice implemented locally.** The deterministic loop, optional LangChain model adapter, read-only inspection tools, persistent file-edit checkpoints, explicit CLI approval, stale-file checks, and undo are implemented. No live provider call, shell execution, sandbox, benchmark run, or measured result is claimed yet.
 
 Anvil is a transparent, hackable **coding-agent harness** for Python repositories: it owns the agent loop, tool boundaries, traces, and experiment controls while letting model providers plug in behind an adapter. Its research contribution is the evidence around the agent: controlled ablations of edit formats, repository context, and history compaction, with **cost per resolved issue** as the headline efficiency measure and resolve rate as the quality guardrail.
 
@@ -19,7 +19,21 @@ python -m venv .venv
 
 The final command runs a scripted demonstration, lists the workspace, reads `README.md`, and writes a JSONL trace beneath `.anvil/`. The mock response is fixed; no hosted model or API is used. Use a disposable workspace without sensitive content: the current filename-based secret filter is a convenience, not a complete data-loss-prevention system.
 
-The current harness is an early prototype: it uses a deterministic mock by default and supports read-only workspace tools. To opt into the initial OpenAI provider, install `python -m pip install -e ".[test,openai]"`, set `OPENAI_API_KEY` in the environment, then run `anvil --model YOUR_MODEL_ID --task "..."`. This makes billable API calls. The custom Anvil loop and read-only tools remain in control; the default demo and tests make no provider calls.
+The current harness is an early prototype: it uses a deterministic mock by default. With the optional OpenAI provider, Anvil can stage a complete replacement of an existing UTF-8 file, but the tool does not modify the workspace. Run `python -m pip install -e ".[test,openai]"`, set `OPENAI_API_KEY` in the environment, then run `anvil --model YOUR_MODEL_ID --task "..." --workspace .`. This makes billable API calls. The agent prints any pending checkpoint ID after the run.
+
+Review and control a staged change from the workspace root:
+
+```powershell
+anvil checkpoint list
+anvil checkpoint show CHECKPOINT_ID
+anvil checkpoint approve CHECKPOINT_ID
+# or reject it instead
+anvil checkpoint reject CHECKPOINT_ID
+# restore the original file after an applied change, if it has not changed since
+anvil checkpoint undo CHECKPOINT_ID
+```
+
+`approve` shows the diff and requires an interactive `y`/`yes`. Applying is refused if the target file changed after the proposal was staged. Checkpoint files in `.anvil/checkpoints/` contain the original and proposed file contents so Anvil can recover and undo; keep this ignored local directory private and never commit it. The proposal contents are redacted from Anvil's new tool-call trace fields.
 
 ## Start here
 

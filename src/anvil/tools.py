@@ -1,4 +1,4 @@
-"""Read-only workspace tools for the mock-backed first release slice."""
+"""Bounded workspace inspection and approval-gated edit proposal tools."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
+from .checkpoints import CheckpointError, CheckpointStore
 from .models import ToolSpec
 
 
@@ -24,17 +25,24 @@ class ToolOutcome:
 class WorkspaceTools:
     """Provide bounded file listing, reading, and plain-text search."""
 
-    def __init__(self, root: Path, *, max_output_chars: int = 6_000) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        max_output_chars: int = 6_000,
+        enable_edit_proposals: bool = False,
+    ) -> None:
         self.root = root.resolve(strict=True)
         if not self.root.is_dir():
             raise ValueError(f"workspace is not a directory: {self.root}")
         if max_output_chars < 1:
             raise ValueError("max_output_chars must be positive")
         self.max_output_chars = max_output_chars
+        self.checkpoints = CheckpointStore(self.root) if enable_edit_proposals else None
 
     @property
     def specs(self) -> tuple[ToolSpec, ...]:
-        return (
+        base_specs = (
             ToolSpec(
                 name="list_dir",
                 description="List files and folders beneath the workspace.",
@@ -68,11 +76,55 @@ class WorkspaceTools:
                 },
             ),
         )
+        if self.checkpoints is None:
+            return base_specs
+        return base_specs + (
+            ToolSpec(
+                name="propose_file_edit",
+                description=(
+                    "Stage a full replacement for an existing UTF-8 file as a review checkpoint. "
+                    "This does not change the file. The user must inspect and explicitly approve it."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["path", "content"],
+                    "additionalProperties": False,
+                },
+            ),
+        )
 
-    def execute(self, name: str, arguments: Mapping[str, object]) -> ToolOutcome:
-        """Validate and execute one allowlisted, read-only workspace tool."""
+    def execute(
+        self,
+        name: str,
+        arguments: Mapping[str, object],
+        *,
+        run_id: str | None = None,
+    ) -> ToolOutcome:
+        """Validate and execute one allowlisted workspace tool."""
         if not isinstance(arguments, Mapping):
             return ToolOutcome("Tool arguments must be an object.", False)
+        if name == "propose_file_edit":
+            if self.checkpoints is None:
+                return ToolOutcome("File edit proposals are disabled for this run.", False)
+            try:
+                self._check_keys(arguments, {"path", "content"})
+                path = arguments.get("path")
+                content = arguments.get("content")
+                if not isinstance(path, str) or not isinstance(content, str):
+                    raise ValueError("path and content must be strings")
+                checkpoint = self.checkpoints.stage(path, content, run_id=run_id)
+                output = (
+                    f"Proposal saved as checkpoint {checkpoint.checkpoint_id}. "
+                    "The workspace file is unchanged. Show the diff with "
+                    f"`anvil checkpoint show {checkpoint.checkpoint_id}` and wait for user approval."
+                )
+                return ToolOutcome(self._bound(output), True)
+            except (OSError, UnicodeError, ValueError, CheckpointError) as exc:
+                return ToolOutcome(f"{type(exc).__name__}: {exc}", False)
         handlers = {
             "list_dir": self._list_dir,
             "read_file": self._read_file,
@@ -90,6 +142,7 @@ class WorkspaceTools:
     def _list_dir(self, arguments: Mapping[str, object]) -> str:
         self._check_keys(arguments, {"path"})
         path = self._workspace_path(arguments.get("path", "."))
+        self._reject_sensitive(path)
         if not path.is_dir():
             raise ValueError("path is not a directory")
         entries = []
@@ -196,6 +249,8 @@ class WorkspaceTools:
 
     def _reject_sensitive(self, path: Path) -> None:
         relative = path.relative_to(self.root)
+        if any(part.casefold() == ".anvil" for part in relative.parts):
+            raise ValueError("access to Anvil's private run and checkpoint data is blocked")
         if any(self._is_sensitive_name(part) for part in relative.parts):
             raise ValueError("access to likely secret files is blocked")
 

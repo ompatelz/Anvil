@@ -25,7 +25,7 @@ Do not use LangChain's `create_agent` or DeepAgents as Anvil's main loop in v1. 
 
 - The control loop and context/tool choices are part of Anvil's measurement surface.
 - A model adapter can reduce provider-specific glue without taking ownership of those choices. Provider packages implement the chat-model interface; Anvil stays in charge of the loop.
-- LangGraph persistence becomes useful when Anvil needs durable suspend/resume, human approval across process restarts, or explicit graph workflows.
+- LangGraph persistence becomes useful when Anvil needs durable suspend/resume of the model conversation and execution state, or explicit graph workflows. The current custom checkpoint stores only a proposed file change and its approval lifecycle; it does not resume a paused model run.
 - DeepAgents may be valuable as an external comparator in Proving Ground or as a product foundation if Anvil's goal changes from researchable harness to fastest feature delivery.
 
 ## Costs and tradeoffs
@@ -36,4 +36,4 @@ Do not use LangChain's `create_agent` or DeepAgents as Anvil's main loop in v1. 
 
 ## Revisit when
 
-Reconsider LangGraph if crash-resumable runs or approval pauses become a P0 capability. Reconsider DeepAgents if custom tool/context behavior is no longer the central experiment and its middleware/backends can be controlled and traced well enough for the planned ablations. Any adoption must preserve matched configuration and auditable event records.
+Reconsider LangGraph if crash-resumable agent runs, rather than just durable patch review, become a P0 capability. Reconsider DeepAgents if custom tool/context behavior is no longer the central experiment and its middleware/backends can be controlled and traced well enough for the planned ablations. Any adoption must preserve matched configuration and auditable event records.
