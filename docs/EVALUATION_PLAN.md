@@ -25,6 +25,8 @@ The baseline should initially use one edit strategy, ordinary repository explora
 
 Use the provider's actual usage fields where available and a dated, versioned pricing table. Separate API cost from compute cost; never mix them without labeling. Store exact model identifiers, prompt/tool versions, and effective configs in each run manifest.
 
+The current run trace aggregates provider-reported input, output, and total tokens, model-call latency, elapsed time, and tool errors. Dollar cost is explicitly unavailable until a versioned price table is added; token usage alone is not a cost result.
+
 ## Ablation method
 
 1. Freeze the baseline configuration and task list.
