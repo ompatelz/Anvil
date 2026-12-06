@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from anvil.agent import Agent
+from anvil.agent import Agent, edit_prompt_for_format
 from anvil.checkpoints import CheckpointError, CheckpointStore
 from anvil.cli import build_parser, main
 from anvil.manifest import tool_schema_fingerprint
@@ -96,6 +96,21 @@ class ToolExposureTests(unittest.TestCase):
                 self.assertIn("disabled", outcome.output)
             self.assertEqual("x\n", (root / "a.txt").read_text(encoding="utf-8"))
             self.assertFalse((root / ".anvil" / "checkpoints").exists())
+
+
+class EditPromptTests(unittest.TestCase):
+    def test_each_format_names_only_its_available_edit_tool(self) -> None:
+        whole_prompt, whole_version = edit_prompt_for_format("whole-file")
+        search_prompt, search_version = edit_prompt_for_format("search-replace")
+
+        self.assertIn("propose_file_edit", whole_prompt)
+        self.assertNotIn("propose_search_replace", whole_prompt)
+        self.assertIn("propose_search_replace", search_prompt)
+        self.assertNotIn("propose_file_edit", search_prompt)
+        self.assertIn("exactly once", search_prompt)
+        self.assertNotEqual(whole_version, search_version)
+        with self.assertRaisesRegex(ValueError, "unknown edit format"):
+            edit_prompt_for_format("unified-diff")
 
 
 class StagingTests(SearchReplaceTestCase):
@@ -421,6 +436,8 @@ class CliAndActivityTests(unittest.TestCase):
                 self.skipTest(str(exc))
 
             self.assertEqual("awaiting_approval", paused["status"])
+            self.assertIn(SEARCH_REPLACE_TOOL, model.calls[0][0].content)
+            self.assertNotIn("propose_file_edit", model.calls[0][0].content)
             self.assertEqual("print('before')\n", target.read_text(encoding="utf-8"))
             with patch("builtins.input", return_value="yes"):
                 self.assertEqual(0, main(["resume", "act-sr", "--workspace", str(root)]))
@@ -428,6 +445,8 @@ class CliAndActivityTests(unittest.TestCase):
             trace_text = (root / ".anvil" / "runs" / "t.jsonl").read_text(encoding="utf-8")
             self.assertNotIn('"new": "after"', trace_text)
             self.assertIn(SEARCH_REPLACE_TOOL, trace_text)
+            manifest = json.loads(trace_text.splitlines()[0])["data"]
+            self.assertEqual("anvil-edit-search-replace-v1", manifest["prompt"]["version"])
 
     def test_unknown_edit_format_in_activity_state_is_refused(self) -> None:
         try:

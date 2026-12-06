@@ -60,7 +60,7 @@ The current run trace aggregates provider-reported input, output, and total toke
 
 Select with `--edit-format whole-file|search-replace`; the CLI offers exactly one edit tool, so the variant is a single factor. The tool-schema hash in the run manifest identifies which was used. Both stage a full-file checkpoint through the same review/apply/undo path and share the one-proposal-per-activity limit, so differences should come from how reliably the model produces a valid edit, not from the apply path.
 
-Caveats when comparing: `search-replace` cannot create new files, so tasks needing new files are not equivalent between arms; it refuses files with mixed line endings and a non-unique `old`, which counts as an edit failure to be tallied by format; and the activity's system prompt does not yet describe either edit tool (it is the shared read-only prompt), so prompt wording is a confound to resolve before any scored run. No pilot or scored run exists for either variant.
+Caveats when comparing: `search-replace` cannot create new files, so tasks needing new files are not equivalent between arms; it refuses files with mixed line endings and a non-unique `old`, which counts as an edit failure to be tallied by format. Each format now has a tool-specific system prompt version, recorded with its hash in the run manifest; keep the shared instructions identical and compare only the necessary tool guidance. No pilot or scored run exists for either variant.
 
 ## Ablation method
 

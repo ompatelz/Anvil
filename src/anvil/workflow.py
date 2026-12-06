@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypedDict
 
-from .agent import Agent
+from .agent import Agent, edit_prompt_for_format
 from .checkpoints import CheckpointStore
 from .models import Model
 from .tools import WorkspaceTools
@@ -60,6 +60,7 @@ def open_activity_graph(
             edit_format = state.get("edit_format", "whole-file")
             if edit_format not in EDIT_FORMATS:
                 raise ValueError(f"unknown edit format: {edit_format!r}")
+            system_prompt, prompt_version = edit_prompt_for_format(edit_format)
             tools = WorkspaceTools(
                 workspace,
                 enable_edit_proposals=edit_format == "whole-file",
@@ -71,6 +72,8 @@ def open_activity_graph(
                 trace=JsonlTrace(Path(state["trace_path"])),
                 max_turns=state.get("max_turns", 8),
                 model_timeout_seconds=state.get("model_timeout_seconds", 120.0),
+                system_prompt=system_prompt,
+                prompt_version=prompt_version,
             )
             result = asyncio.run(
                 agent.run(state["task"], run_id=state["activity_id"])
