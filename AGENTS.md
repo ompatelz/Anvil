@@ -8,7 +8,7 @@ Build Anvil as a transparent terminal coding agent whose design is evaluated thr
 
 - The first mock-backed core is implemented: bounded async loop, scripted mock model, read-only workspace tools, JSONL traces, and unit tests. An optional LangChain chat-model adapter is covered with a fake model; no live provider call has been verified.
 - Model runs can stage existing-file replacements as durable checkpoints. The CLI displays the diff, requires interactive approval, checks the original file hash, applies atomically, and supports undo. This is not a complete permission engine or sandbox.
-- There is no shell tool, Docker sandbox, or benchmark evidence yet.
+- There is no model-exposed shell tool or benchmark evidence yet. `anvil test` is an operator-invoked, fixed Docker profile for Anvil's own tests (no host fallback, fake-executor tests in CI); it is hardening, not a complete security boundary, and agent tools do not use it.
 - The filename-based secret-path filter is heuristic, not complete; keep demos on disposable workspaces without sensitive content.
 - Treat the supplied Anvil project brief as the seed specification; the project documents refine its scope and acceptance gates.
 - The first target is Python repositories and a small, fixed public task subset.

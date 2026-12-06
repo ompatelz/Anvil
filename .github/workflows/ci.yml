@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,3 +27,21 @@ jobs:
         run: python -m pip install -e ".[test]"
       - name: Run tests
         run: python -m unittest discover -s tests -v
+
+  docker-sandbox:
+    # Optional: only runs when started manually. The regular `test` job covers the sandbox command
+    # construction and result handling with a fake executor and needs no Docker.
+    name: Docker test runner (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build test-runner image (network use is confined to this step)
+        run: docker build -f docker/test-runner.Dockerfile -t anvil-test-runner:py312 docker/
+      - name: Run tests in the sandbox
+        run: PYTHONPATH=src python -m anvil test
