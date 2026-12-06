@@ -19,7 +19,7 @@ python -m venv .venv
 
 The final command runs a scripted demonstration, lists the workspace, reads `README.md`, and writes a JSONL trace beneath `.anvil/`. The mock response is fixed; no hosted model or API is used. Use a disposable workspace without sensitive content: the current filename-based secret filter is a convenience, not a complete data-loss-prevention system.
 
-The current harness is an early prototype: it uses a deterministic mock by default. For model activities, install `python -m pip install -e ".[openai,workflow]"`, set `OPENAI_API_KEY` in the environment, then run `anvil --model YOUR_MODEL_ID --task "..." --workspace .`. This makes billable API calls. Anvil can stage one complete replacement of an existing UTF-8 file per activity, but the tool does not modify the workspace. If the agent proposes an edit, the activity pauses and prints its activity ID and checkpoint ID.
+The current harness is an early prototype: it uses a deterministic mock by default. For model activities, install `python -m pip install -e ".[openai,workflow]"`, set `OPENAI_API_KEY` in the environment, then run `anvil --model YOUR_MODEL_ID --task "..." --workspace .`. This makes billable API calls. Anvil can stage one complete replacement of an existing UTF-8 file or one new file in an existing directory per activity, but the tool does not modify the workspace. If the agent proposes an edit, the activity pauses and prints its activity ID and checkpoint ID.
 
 Review and control a staged change from the workspace root:
 

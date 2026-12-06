@@ -82,8 +82,9 @@ class WorkspaceTools:
             ToolSpec(
                 name="propose_file_edit",
                 description=(
-                    "Stage a full replacement for an existing UTF-8 file as a review checkpoint. "
-                    "This does not change the file. The user must inspect and explicitly approve it."
+                    "Stage a full replacement for an existing UTF-8 file or propose a new UTF-8 file "
+                    "in an existing directory as a review checkpoint. This does not change the "
+                    "workspace. The user must inspect and explicitly approve it."
                 ),
                 parameters={
                     "type": "object",
