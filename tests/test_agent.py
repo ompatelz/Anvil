@@ -61,6 +61,46 @@ class WorkspaceToolsTests(unittest.TestCase):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_run_summary_aggregates_reported_usage_latency_and_tool_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            trace_path = root / "trace.jsonl"
+            model = MockModel(
+                responses=(
+                    ModelResponse(
+                        tool_call=ToolCall("bad-tool", "unknown", {}),
+                        usage={"input_tokens": 3, "output_tokens": 1, "total_tokens": 4},
+                    ),
+                    ModelResponse(
+                        content="Finished.",
+                        usage={"input_tokens": 6, "output_tokens": 2, "total_tokens": 8},
+                    ),
+                )
+            )
+            await Agent(
+                model=model,
+                tools=WorkspaceTools(root),
+                trace=JsonlTrace(trace_path),
+            ).run("Exercise telemetry")
+
+            events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+            summary = events[-1]["data"]["summary"]
+            self.assertEqual(2, summary["model_calls"])
+            self.assertEqual(2, summary["usage_reported_calls"])
+            self.assertEqual(
+                {"input_tokens": 9, "output_tokens": 3, "total_tokens": 12},
+                summary["tokens"],
+            )
+            self.assertEqual(1, summary["tool_calls"])
+            self.assertEqual(1, summary["tool_errors"])
+            self.assertEqual(0, summary["model_errors"])
+            self.assertEqual(0, summary["timeouts"])
+            self.assertIsNone(summary["cost_usd"])
+            self.assertEqual("unavailable_no_versioned_price_table", summary["cost_status"])
+            self.assertGreaterEqual(summary["elapsed_seconds"], summary["model_latency_seconds"])
+            response_events = [event for event in events if event["type"] == "model_response"]
+            self.assertTrue(all(event["data"]["latency_seconds"] >= 0 for event in response_events))
+
     async def test_executes_scripted_tool_calls_and_writes_ordered_trace(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -138,15 +178,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
+            trace_path = root / "trace.jsonl"
             result = await Agent(
                 model=SlowModel(),
                 tools=WorkspaceTools(root),
-                trace=JsonlTrace(root / "trace.jsonl"),
+                trace=JsonlTrace(trace_path),
                 model_timeout_seconds=0.01,
             ).run("wait")
 
             self.assertEqual("timeout", result.status)
             self.assertIn("exceeded", result.final_message)
+            events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+            summary = events[-1]["data"]["summary"]
+            self.assertEqual(1, summary["timeouts"])
+            self.assertGreaterEqual(summary["model_latency_seconds"], 0)
 
     async def test_executes_multiple_calls_from_one_model_response(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

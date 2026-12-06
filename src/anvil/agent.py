@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Literal
@@ -71,6 +72,21 @@ class Agent:
         if not task.strip():
             raise ValueError("task must not be empty")
         run_id = run_id or str(uuid.uuid4())
+        run_started = time.perf_counter()
+        metrics: dict[str, object] = {
+            "model_calls": 0,
+            "model_latency_seconds": 0.0,
+            "usage_reported_calls": 0,
+            "tokens": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+            "tool_calls": 0,
+            "tool_errors": 0,
+            "model_errors": 0,
+            "timeouts": 0,
+        }
+
+        def finish(status: RunStatus, message: str, turns: int) -> RunResult:
+            return self._finish(run_id, status, message, turns, run_started, metrics)
+
         messages = [
             Message(role="system", content=self.system_prompt),
             Message(role="user", content=task),
@@ -101,29 +117,47 @@ class Agent:
                     "tools": [spec.name for spec in self.tools.specs],
                 },
             )
+            metrics["model_calls"] = int(metrics["model_calls"]) + 1
+            model_started = time.perf_counter()
             try:
                 response = await asyncio.wait_for(
                     self.model.complete(messages, self.tools.specs),
                     timeout=self.model_timeout_seconds,
                 )
             except TimeoutError:
+                latency = time.perf_counter() - model_started
+                metrics["model_latency_seconds"] = float(metrics["model_latency_seconds"]) + latency
+                metrics["timeouts"] = int(metrics["timeouts"]) + 1
                 detail = f"model call exceeded {self.model_timeout_seconds:g} seconds"
                 self.trace.emit(
                     run_id=run_id,
                     event_type="timeout",
                     model=self.model.model_name,
-                    data={"turn": turn, "reason": "model_timeout", "limit_seconds": self.model_timeout_seconds},
+                    data={"turn": turn, "reason": "model_timeout", "limit_seconds": self.model_timeout_seconds, "latency_seconds": latency},
                 )
-                return self._finish(run_id, "timeout", detail, turn)
+                return finish("timeout", detail, turn)
             except Exception as exc:
+                latency = time.perf_counter() - model_started
+                metrics["model_latency_seconds"] = float(metrics["model_latency_seconds"]) + latency
+                metrics["model_errors"] = int(metrics["model_errors"]) + 1
                 detail = f"{type(exc).__name__}: {exc}"[:1_000]
                 self.trace.emit(
                     run_id=run_id,
                     event_type="model_error",
                     model=self.model.model_name,
-                    data={"turn": turn, "error": detail},
+                    data={"turn": turn, "error": detail, "latency_seconds": latency},
                 )
-                return self._finish(run_id, "model_error", detail, turn)
+                return finish("model_error", detail, turn)
+
+            latency = time.perf_counter() - model_started
+            metrics["model_latency_seconds"] = float(metrics["model_latency_seconds"]) + latency
+            usage = self._normalized_usage(response.usage)
+            if usage:
+                metrics["usage_reported_calls"] = int(metrics["usage_reported_calls"]) + 1
+                totals = metrics["tokens"]
+                assert isinstance(totals, dict)
+                for key, value in usage.items():
+                    totals[key] += value
 
             self.trace.emit(
                 run_id=run_id,
@@ -136,14 +170,16 @@ class Agent:
                         self._tool_call_data(call)
                         for call in response.requested_tool_calls
                     ],
-                    "usage": response.usage,
+                    "usage": usage or response.usage,
+                    "latency_seconds": latency,
                 },
             )
             calls = response.requested_tool_calls
             if not calls:
                 if not response.content.strip():
-                    return self._finish(run_id, "model_error", "model returned an empty response", turn)
-                return self._finish(run_id, "completed", response.content, turn)
+                    metrics["model_errors"] = int(metrics["model_errors"]) + 1
+                    return finish("model_error", "model returned an empty response", turn)
+                return finish("completed", response.content, turn)
 
             if total_tool_calls + len(calls) > self.max_tool_calls:
                 message = f"Stopped after reaching the {self.max_tool_calls}-tool-call limit."
@@ -153,7 +189,7 @@ class Agent:
                     model=self.model.model_name,
                     data={"turn": turn, "reason": "max_tool_calls", "limit": self.max_tool_calls},
                 )
-                return self._finish(run_id, "max_tool_calls", message, turn)
+                return finish("max_tool_calls", message, turn)
 
             messages.append(
                 Message(
@@ -182,9 +218,10 @@ class Agent:
                         model=self.model.model_name,
                         data={"turn": turn, "reason": "no_progress"},
                     )
-                    return self._finish(run_id, "no_progress", message, turn)
+                    return finish("no_progress", message, turn)
 
                 total_tool_calls += 1
+                metrics["tool_calls"] = int(metrics["tool_calls"]) + 1
                 self.trace.emit(
                     run_id=run_id,
                     event_type="tool_call",
@@ -194,6 +231,8 @@ class Agent:
                 outcome = await asyncio.to_thread(
                     self.tools.execute, call.name, call.arguments, run_id=run_id
                 )
+                if not outcome.ok:
+                    metrics["tool_errors"] = int(metrics["tool_errors"]) + 1
                 self.trace.emit(
                     run_id=run_id,
                     event_type="tool_result",
@@ -222,10 +261,24 @@ class Agent:
             model=self.model.model_name,
             data={"turn": self.max_turns, "reason": "max_turns"},
         )
-        return self._finish(run_id, "max_turns", message, self.max_turns)
+        return finish("max_turns", message, self.max_turns)
 
-    def _finish(self, run_id: str, status: RunStatus, message: str, turns: int) -> RunResult:
+    def _finish(
+        self,
+        run_id: str,
+        status: RunStatus,
+        message: str,
+        turns: int,
+        run_started: float,
+        metrics: dict[str, object],
+    ) -> RunResult:
         result = RunResult(run_id, status, message, turns)
+        summary = {
+            **metrics,
+            "elapsed_seconds": time.perf_counter() - run_started,
+            "cost_usd": None,
+            "cost_status": "unavailable_no_versioned_price_table",
+        }
         self.trace.emit(
             run_id=run_id,
             event_type="run_finished",
@@ -234,9 +287,23 @@ class Agent:
                 "status": result.status,
                 "final_message": result.final_message,
                 "turns": result.turns,
+                "summary": summary,
             },
         )
         return result
+
+    @staticmethod
+    def _normalized_usage(usage: dict[str, int] | None) -> dict[str, int] | None:
+        if not isinstance(usage, dict):
+            return None
+        normalized = {
+            key: value
+            for key in ("input_tokens", "output_tokens", "total_tokens")
+            if isinstance((value := usage.get(key)), int)
+            and not isinstance(value, bool)
+            and value >= 0
+        }
+        return normalized or None
 
     @staticmethod
     def _tool_call_data(call: ToolCall | None) -> dict[str, object] | None:
