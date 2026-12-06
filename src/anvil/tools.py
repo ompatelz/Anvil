@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
-from .checkpoints import CheckpointError, CheckpointStore
+from .checkpoints import Checkpoint, CheckpointError, CheckpointStore
 from .models import ToolSpec
 
 
+SEARCH_REPLACE_TOOL = "propose_search_replace"
 _IGNORED_DIRECTORIES = {".anvil", ".git", ".venv", "__pycache__", "node_modules"}
 _SENSITIVE_NAMES = {".netrc", "id_rsa", "id_ed25519"}
 _SENSITIVE_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".keystore"}
@@ -31,6 +32,7 @@ class WorkspaceTools:
         *,
         max_output_chars: int = 6_000,
         enable_edit_proposals: bool = False,
+        enable_search_replace: bool = False,
     ) -> None:
         self.root = root.resolve(strict=True)
         if not self.root.is_dir():
@@ -38,7 +40,13 @@ class WorkspaceTools:
         if max_output_chars < 1:
             raise ValueError("max_output_chars must be positive")
         self.max_output_chars = max_output_chars
-        self.checkpoints = CheckpointStore(self.root) if enable_edit_proposals else None
+        self.enable_edit_proposals = enable_edit_proposals
+        self.enable_search_replace = enable_search_replace
+        self.checkpoints = (
+            CheckpointStore(self.root)
+            if enable_edit_proposals or enable_search_replace
+            else None
+        )
 
     @property
     def specs(self) -> tuple[ToolSpec, ...]:
@@ -76,27 +84,51 @@ class WorkspaceTools:
                 },
             ),
         )
-        if self.checkpoints is None:
-            return base_specs
-        return base_specs + (
-            ToolSpec(
-                name="propose_file_edit",
-                description=(
-                    "Stage a full replacement for an existing UTF-8 file or propose a new UTF-8 file "
-                    "in an existing directory as a review checkpoint. This does not change the "
-                    "workspace. The user must inspect and explicitly approve it."
-                ),
-                parameters={
-                    "type": "object",
-                    "properties": {
-                        "path": {"type": "string"},
-                        "content": {"type": "string"},
+        edit_specs: tuple[ToolSpec, ...] = ()
+        if self.enable_edit_proposals:
+            edit_specs += (
+                ToolSpec(
+                    name="propose_file_edit",
+                    description=(
+                        "Stage a full replacement for an existing UTF-8 file or propose a new UTF-8 file "
+                        "in an existing directory as a review checkpoint. This does not change the "
+                        "workspace. The user must inspect and explicitly approve it."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "content": {"type": "string"},
+                        },
+                        "required": ["path", "content"],
+                        "additionalProperties": False,
                     },
-                    "required": ["path", "content"],
-                    "additionalProperties": False,
-                },
-            ),
-        )
+                ),
+            )
+        if self.enable_search_replace:
+            edit_specs += (
+                ToolSpec(
+                    name=SEARCH_REPLACE_TOOL,
+                    description=(
+                        "Stage one exact text replacement in an existing UTF-8 file as a review "
+                        "checkpoint. `old` must occur exactly once in the file (include enough "
+                        "surrounding context to make it unique) and must differ from `new`. This "
+                        "does not change the workspace. The user must inspect and explicitly "
+                        "approve it."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "old": {"type": "string"},
+                            "new": {"type": "string"},
+                        },
+                        "required": ["path", "old", "new"],
+                        "additionalProperties": False,
+                    },
+                ),
+            )
+        return base_specs + edit_specs
 
     def execute(
         self,
@@ -109,7 +141,7 @@ class WorkspaceTools:
         if not isinstance(arguments, Mapping):
             return ToolOutcome("Tool arguments must be an object.", False)
         if name == "propose_file_edit":
-            if self.checkpoints is None:
+            if self.checkpoints is None or not self.enable_edit_proposals:
                 return ToolOutcome("File edit proposals are disabled for this run.", False)
             try:
                 self._check_keys(arguments, {"path", "content"})
@@ -117,19 +149,26 @@ class WorkspaceTools:
                 content = arguments.get("content")
                 if not isinstance(path, str) or not isinstance(content, str):
                     raise ValueError("path and content must be strings")
-                if run_id and any(
-                    item.run_id == run_id for item in self.checkpoints.list()
-                ):
-                    raise ValueError(
-                        "this activity already has an edit proposal; review it before starting another run"
-                    )
+                self._require_no_prior_proposal(run_id)
                 checkpoint = self.checkpoints.stage(path, content, run_id=run_id)
-                output = (
-                    f"Proposal saved as checkpoint {checkpoint.checkpoint_id}. "
-                    "The workspace file is unchanged. Show the diff with "
-                    f"`anvil checkpoint show {checkpoint.checkpoint_id}` and wait for user approval."
-                )
-                return ToolOutcome(self._bound(output), True)
+                return ToolOutcome(self._bound(self._proposal_saved(checkpoint)), True)
+            except (OSError, UnicodeError, ValueError, CheckpointError) as exc:
+                return ToolOutcome(f"{type(exc).__name__}: {exc}", False)
+        if name == SEARCH_REPLACE_TOOL:
+            if self.checkpoints is None or not self.enable_search_replace:
+                return ToolOutcome("Search/replace proposals are disabled for this run.", False)
+            try:
+                # Error text must never echo old/new (or model-chosen key names) into traces.
+                if set(arguments) != {"path", "old", "new"}:
+                    raise ValueError("arguments must be exactly path, old and new")
+                path = arguments["path"]
+                old = arguments["old"]
+                new = arguments["new"]
+                if not all(isinstance(value, str) for value in (path, old, new)):
+                    raise ValueError("path, old and new must be strings")
+                self._require_no_prior_proposal(run_id)
+                checkpoint = self.checkpoints.stage_replacement(path, old, new, run_id=run_id)
+                return ToolOutcome(self._bound(self._proposal_saved(checkpoint)), True)
             except (OSError, UnicodeError, ValueError, CheckpointError) as exc:
                 return ToolOutcome(f"{type(exc).__name__}: {exc}", False)
         handlers = {
@@ -145,6 +184,21 @@ class WorkspaceTools:
         except (OSError, UnicodeError, ValueError) as exc:
             return ToolOutcome(f"{type(exc).__name__}: {exc}", False)
         return ToolOutcome(self._bound(output), True)
+
+    def _require_no_prior_proposal(self, run_id: str | None) -> None:
+        assert self.checkpoints is not None
+        if run_id and any(item.run_id == run_id for item in self.checkpoints.list()):
+            raise ValueError(
+                "this activity already has an edit proposal; review it before starting another run"
+            )
+
+    @staticmethod
+    def _proposal_saved(checkpoint: Checkpoint) -> str:
+        return (
+            f"Proposal saved as checkpoint {checkpoint.checkpoint_id}. "
+            "The workspace file is unchanged. Show the diff with "
+            f"`anvil checkpoint show {checkpoint.checkpoint_id}` and wait for user approval."
+        )
 
     def _list_dir(self, arguments: Mapping[str, object]) -> str:
         self._check_keys(arguments, {"path"})
