@@ -1,0 +1,7 @@
+# Test-time dependencies baked into the test-runner image. Keep in sync with the `test` extra in
+# pyproject.toml. Ranges, not hashes: the exact resolved set is identified by the image ID that
+# `anvil test` prints. Installed only at image-build time, never during test execution.
+langchain-core>=1.0,<2.0
+langchain-openai>=1.0,<2.0
+langgraph>=1.0,<2.0
+langgraph-checkpoint-sqlite>=2.0,<4.0

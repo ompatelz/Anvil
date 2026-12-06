@@ -2,7 +2,7 @@
 
 **An eval-driven terminal coding agent: every major design choice is tested for what it does to task success, cost, and safety.**
 
-**Status: durable approval activity implemented locally.** Anvil keeps its own model/tool loop and uses an optional LangGraph layer to persist activity state while a proposed edit waits for review. Checkpoints, explicit CLI approval, stale-file checks, and undo are implemented. No live provider call, shell execution, sandbox, benchmark run, or measured result is claimed yet.
+**Status: durable approval activity and an operator-run Docker test command implemented locally.** Anvil keeps its own model/tool loop and uses an optional LangGraph layer to persist activity state while a proposed edit waits for review. Checkpoints, explicit CLI approval, stale-file checks, and undo are implemented. `anvil test` runs Anvil's own tests in a hardened Docker container. No live provider call, model-exposed shell or test tool, benchmark run, or measured result is claimed yet.
 
 Anvil is a transparent, hackable **coding-agent harness** for Python repositories: it owns the agent loop, tool boundaries, traces, and experiment controls while letting model providers plug in behind an adapter. Its research contribution is the evidence around the agent: controlled ablations of edit formats, repository context, and history compaction, with **cost per resolved issue** as the headline efficiency measure and resolve rate as the quality guardrail.
 
@@ -36,6 +36,27 @@ anvil checkpoint undo CHECKPOINT_ID
 `anvil resume` reloads the activity from the local LangGraph SQLite checkpointer, shows the diff, and requires an interactive `y`/`yes` before applying. A no response rejects the proposal. Applying is refused if the target file changed after it was staged. `anvil checkpoint approve CHECKPOINT_ID` remains available for standalone checkpoints, but model-run approvals should use `resume` so the activity state advances too.
 
 The activity pauses after the model/tool loop has completed; resuming continues its approval/apply lifecycle without rerunning the model. `.anvil/activities.sqlite` stores activity state, while `.anvil/checkpoints/` stores the original and proposed file contents for review and undo. Keep both ignored local paths private and never commit them. Proposed edit contents are redacted from the new tool-call trace fields.
+
+## Run the tests in Docker (`anvil test`)
+
+`anvil test` is an operator-invoked, fixed profile that runs this repository's Python tests inside Docker. It is not a shell runner: it accepts no command or test arguments (only `--workspace` and `--image`), and it is not exposed to the model. Docker is required and there is **no host fallback**: if the daemon or image is missing, it exits with code 2 and runs nothing.
+
+```powershell
+# One-time image build. This is the only step that uses the network.
+docker build -f docker/test-runner.Dockerfile -t anvil-test-runner:py312 docker/
+anvil test            # exit 0 = passed, 1 = tests failed/timed out/output limit, 2 = sandbox unavailable
+```
+
+Image and dependency strategy: the image is `python:3.12-slim` plus the packages in `docker/requirements-test.txt` (same ranges as the `test` extra). The build context is `docker/` only, so repository code, `pyproject.toml` build hooks, and setup scripts are never copied in or run. Anvil is not pip-installed; the container sets `PYTHONPATH=/workspace/src`. No package installation happens during test execution (the network is off). Reproducibility is by image ID, printed on every run; versions are ranges rather than a hash-locked set and the base tag is mutable, so two builds at different times can differ.
+
+What each run does:
+
+- Copies only `pyproject.toml`, `src/` and `tests/` (no symlinks; bounded size) into a fresh temp snapshot and bind-mounts it **read-only** at `/workspace`. `.git`, `.env`, `.anvil/` checkpoints and traces, and everything else in the checkout are never visible to the container.
+- `--network none`, `--read-only` root, non-root user `65534`, `--cap-drop ALL`, `no-new-privileges`, `--pids-limit 256`, `--memory 1g` (swap disabled), `--cpus 2`, `nofile` ulimit, `--pull=never`, and a 256 MiB `noexec` tmpfs at `/tmp` as the only writable path.
+- No environment variables or credentials are passed (only four fixed `PYTHON*`/`HOME` values); no `.env` file, Docker socket, or host path other than the snapshot is mounted.
+- 300 s wall-clock timeout and a 256 KiB output cap enforced by the host. On either limit the container is force-removed. Output is shown with control characters replaced.
+
+Limits: see the [threat model](docs/THREAT_MODEL.md). Docker is hardening, not a complete security boundary, and this has been checked only on Docker Desktop (Linux engine) on Windows.
 
 ## Start here
 

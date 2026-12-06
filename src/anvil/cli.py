@@ -13,6 +13,7 @@ from .agent import Agent, DEFAULT_SYSTEM_PROMPT
 from .checkpoints import CheckpointError, CheckpointStore
 from .langchain_model import LangChainModel
 from .models import MockModel, Model, ModelResponse, ToolCall
+from .sandbox import DEFAULT_IMAGE, SandboxError, run_tests
 from .tools import WorkspaceTools
 from .trace import JsonlTrace
 from .workflow import open_activity_graph
@@ -72,6 +73,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_checkpoint_command(raw_args[1:])
     if raw_args and raw_args[0] == "resume":
         return _resume_activity_command(raw_args[1:])
+    if raw_args and raw_args[0] == "test":
+        return _run_test_command(raw_args[1:])
     args = build_parser().parse_args(raw_args)
     if args.model:
         try:
@@ -278,3 +281,39 @@ def _resume_activity_command(argv: Sequence[str]) -> int:
     except (CheckpointError, OSError, RuntimeError, ValueError) as exc:
         print(f"resume error: {exc}", file=sys.stderr)
         return 2
+
+
+def _run_test_command(argv: Sequence[str]) -> int:
+    """Run Anvil's own tests in the fixed Docker profile. No command input is accepted."""
+    parser = argparse.ArgumentParser(
+        prog="anvil test",
+        description=(
+            "Run this repository's Python tests in a locked-down Docker container "
+            "(fixed profile; Docker required, no host fallback)."
+        ),
+    )
+    parser.add_argument("--workspace", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--image",
+        default=DEFAULT_IMAGE,
+        help=f"local image built from docker/test-runner.Dockerfile (default: {DEFAULT_IMAGE})",
+    )
+    args = parser.parse_args(list(argv))
+    try:
+        result = run_tests(
+            args.workspace,
+            image=args.image,
+            on_status=lambda message: print(message, file=sys.stderr),
+        )
+    except SandboxError as exc:
+        print(f"sandbox error: {exc}", file=sys.stderr)
+        return 2
+    print(result.output.rstrip())
+    if result.output_truncated:
+        print("[output truncated: limit reached, container killed]")
+    print(f"status: {result.status}")
+    print(f"exit code: {result.exit_code}")
+    print(f"duration: {result.duration_seconds:.1f}s")
+    print(f"image: {result.image} ({result.image_id})")
+    print(f"docker server: {result.docker_version}")
+    return 0 if result.status == "passed" else 1
