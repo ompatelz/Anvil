@@ -12,7 +12,7 @@ from typing import Literal
 
 from .manifest import build_run_manifest
 from .models import Message, Model, ToolCall
-from .tools import WorkspaceTools
+from .tools import SEARCH_REPLACE_TOOL, WorkspaceTools
 from .trace import JsonlTrace
 
 
@@ -343,9 +343,38 @@ class Agent:
                 "content_sha256": hashlib.sha256(content_bytes).hexdigest(),
                 "content_redacted": True,
             }
+        elif call.name == SEARCH_REPLACE_TOOL:
+            safe_arguments = Agent._redacted_search_replace_arguments(arguments)
         else:
             safe_arguments = arguments
         return {"call_id": call.call_id, "name": call.name, "arguments": safe_arguments}
+
+    @staticmethod
+    def _redacted_search_replace_arguments(arguments: object) -> dict[str, object]:
+        """Describe propose_search_replace arguments without any raw file text.
+
+        Every value, including malformed or unexpected ones, is reduced to a type name,
+        length or hash; unexpected keys are only counted (key names are model-chosen).
+        """
+        if not isinstance(arguments, dict):
+            return {"arguments_type": type(arguments).__name__, "content_redacted": True}
+        safe: dict[str, object] = {}
+        path = arguments.get("path")
+        if isinstance(path, str):
+            safe["path"] = path[:500]
+        else:
+            safe["path_type"] = type(path).__name__
+        for key in ("old", "new"):
+            value = arguments.get(key)
+            if isinstance(value, str):
+                encoded = value.encode("utf-8", errors="replace")
+                safe[f"{key}_bytes"] = len(encoded)
+                safe[f"{key}_sha256"] = hashlib.sha256(encoded).hexdigest()
+            else:
+                safe[f"{key}_type"] = type(value).__name__
+        safe["unexpected_argument_count"] = len(set(arguments) - {"path", "old", "new"})
+        safe["content_redacted"] = True
+        return safe
 
     @classmethod
     def _message_data(cls, message: Message) -> dict[str, object]:

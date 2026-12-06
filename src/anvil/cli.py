@@ -16,7 +16,7 @@ from .models import MockModel, Model, ModelResponse, ToolCall
 from .sandbox import DEFAULT_IMAGE, SandboxError, run_tests
 from .tools import WorkspaceTools
 from .trace import JsonlTrace
-from .workflow import open_activity_graph
+from .workflow import EDIT_FORMATS, open_activity_graph
 
 EDIT_PROPOSAL_SYSTEM_PROMPT = (
     "You are Anvil, a coding assistant for the current workspace. Use read-only tools to inspect "
@@ -56,6 +56,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--task",
         default="Inspect the repository README and summarize what this project does.",
         help="task sent to the model (used with --model)",
+    )
+    parser.add_argument(
+        "--edit-format",
+        choices=EDIT_FORMATS,
+        default="whole-file",
+        help=(
+            "edit tool offered to the model (used with --model): 'whole-file' = propose_file_edit "
+            "(default); 'search-replace' = propose_search_replace (existing files only). "
+            "Exactly one is offered. Either only stages a checkpoint for human approval."
+        ),
     )
     parser.add_argument("--max-turns", type=int, default=8, help="maximum model calls per run")
     parser.add_argument(
@@ -144,6 +154,7 @@ def _run_model_activity(args: argparse.Namespace, task: str, model: Model) -> in
                     "trace_path": str(trace_path),
                     "max_turns": args.max_turns,
                     "model_timeout_seconds": args.model_timeout,
+                    "edit_format": args.edit_format,
                 },
                 {"configurable": {"thread_id": activity_id}},
                 durability="sync",
