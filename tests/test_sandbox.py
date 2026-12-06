@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -111,6 +112,16 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual(
             ["pyproject.toml", "src/anvil/__init__.py", "tests/test_a.py"], fake.snapshot_files
         )
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission bits only")
+    def test_snapshot_is_readable_by_a_different_container_user(self) -> None:
+        # Regression: mkdtemp creates 0700 dirs, so uid 65534 in the container could not see
+        # /workspace/tests on Linux hosts (found by the manual Docker CI job).
+        with tempfile.TemporaryDirectory() as dest:
+            create_snapshot(self.root, Path(dest), SandboxLimits())
+            for path in [Path(dest), *Path(dest).rglob("*")]:
+                mode = path.stat().st_mode & 0o777
+                self.assertEqual(0o755 if path.is_dir() else 0o644, mode, path)
 
     def test_snapshot_refuses_symlinks(self) -> None:
         link = self.root / "tests" / "link.py"

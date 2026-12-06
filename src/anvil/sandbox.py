@@ -8,6 +8,7 @@ docs/THREAT_MODEL.md).
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -224,7 +225,21 @@ def create_snapshot(workspace: Path, destination: Path, limits: SandboxLimits) -
 
     for name in SNAPSHOT_ENTRIES:
         copy_tree(workspace / name, destination / name)
+    _make_world_readable(destination)
     return files
+
+
+def _make_world_readable(root: Path) -> None:
+    """Let the container's non-root user read the snapshot (mkdtemp creates it as 0700).
+
+    The mount is read-only, so read/traverse bits for everyone are all that is needed; nothing
+    here grants write or execute-on-files. No-op where POSIX modes do not apply (Windows).
+    """
+    if os.name != "posix":
+        return
+    root.chmod(0o755)
+    for path in root.rglob("*"):
+        path.chmod(0o755 if path.is_dir() else 0o644)
 
 
 def build_run_command(
