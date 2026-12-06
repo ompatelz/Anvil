@@ -25,6 +25,29 @@ The baseline should initially use one edit strategy, ordinary repository explora
 
 Use the provider's actual usage fields where available and a dated, versioned pricing table. Separate API cost from compute cost; never mix them without labeling. Store exact model identifiers, prompt/tool versions, and effective configs in each run manifest.
 
+## Run manifest (implemented, schema version 1)
+
+Every run's JSONL trace now begins with one `run_manifest` event (seq 1), followed by `run_started`. It is built locally by `src/anvil/manifest.py`, covered by `tests/test_manifest.py`, and contains identities only, never content:
+
+- **Source:** git `HEAD` revision of the running Anvil checkout, a `dirty` flag, and a count of changed paths (paths are not stored). If it cannot be determined (no git, not a checkout, source untracked by an enclosing repository, timeout) the manifest says `{"status": "unknown", "reason": <code>}` instead of guessing.
+- **Environment:** Python version and implementation, `sys.platform`, pointer width, the installed Anvil package version, and installed versions of `langchain-core`, `langchain-openai`, `langgraph`, `langgraph-checkpoint-sqlite` (`not_installed` when absent).
+- **Model:** adapter class and the model identifier string passed to the adapter (e.g. `openai/<model>`).
+- **Prompt:** the `PROMPT_VERSION` label plus the SHA-256 and length of the exact system prompt (the text is not stored).
+- **Tools:** exact tool names in presented order and a SHA-256 of the canonical JSON (sorted keys, compact separators) of every tool's name, description and parameter schema.
+- **Limits:** the Agent's actual `max_turns`, `max_tool_calls`, `max_repeated_tool_calls`, `model_timeout_seconds`, plus the tool output cap and whether edit proposals are enabled.
+
+Not captured, so **not yet reproducible**:
+
+- Uncommitted changes: a dirty checkout is flagged but its diff is not recorded. Evaluation runs must use a clean, committed revision.
+- Provider-side model snapshot or version, sampling parameters (temperature, seed, reasoning settings) and provider retry behavior; Anvil sets `max_retries=0` but the manifest does not record it. Hosted models are not deterministic.
+- Transitive dependency versions, OS version, container image digest, and Docker version.
+- The task text, benchmark task IDs, selection seed, issue patches, and workspace/repository contents (the trace keeps the task in `run_started`; the manifest deliberately does not).
+- A versioned, dated price table: `cost_usd` remains unavailable.
+- `PROMPT_VERSION` is a manual label that the edit-proposal CLI prompt currently shares with the default prompt; use `system_prompt_sha256` to tell them apart.
+- Policy/permission configuration (no permission engine exists yet) and the evaluation campaign's own config.
+
+Manifest hashing methods are part of the schema; changing the canonicalization requires bumping `schema_version`.
+
 The current run trace aggregates provider-reported input, output, and total tokens, model-call latency, elapsed time, and tool errors. Dollar cost is explicitly unavailable until a versioned price table is added; token usage alone is not a cost result.
 
 ## Ablation method

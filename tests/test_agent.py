@@ -128,7 +128,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("user", model.calls[0][1].role)
             events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(list(range(1, len(events) + 1)), [event["seq"] for event in events])
-            self.assertEqual("run_started", events[0]["type"])
+            self.assertEqual(["run_manifest", "run_started"], [e["type"] for e in events[:2]])
             self.assertEqual("run_finished", events[-1]["type"])
             self.assertTrue(all(event["run_id"] == result.run_id for event in events))
             self.assertEqual(2, sum(event["type"] == "tool_result" for event in events))
