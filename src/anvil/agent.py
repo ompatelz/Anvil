@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
+from .manifest import build_run_manifest
 from .models import Message, Model, ToolCall
 from .tools import WorkspaceTools
 from .trace import JsonlTrace
@@ -91,6 +92,12 @@ class Agent:
             Message(role="system", content=self.system_prompt),
             Message(role="user", content=task),
         ]
+        self.trace.emit(
+            run_id=run_id,
+            event_type="run_manifest",
+            model=self.model.model_name,
+            data=self._run_manifest(),
+        )
         self.trace.emit(
             run_id=run_id,
             event_type="run_started",
@@ -262,6 +269,23 @@ class Agent:
             data={"turn": self.max_turns, "reason": "max_turns"},
         )
         return finish("max_turns", message, self.max_turns)
+
+    def _run_manifest(self) -> dict[str, object]:
+        """Effective, content-free identity of this run's configuration."""
+        return build_run_manifest(
+            model=self.model,
+            prompt_version=PROMPT_VERSION,
+            system_prompt=self.system_prompt,
+            tool_specs=self.tools.specs,
+            limits={
+                "max_turns": self.max_turns,
+                "max_tool_calls": self.max_tool_calls,
+                "max_repeated_tool_calls": self.max_repeated_tool_calls,
+                "model_timeout_seconds": self.model_timeout_seconds,
+                "tool_max_output_chars": self.tools.max_output_chars,
+                "edit_proposals_enabled": self.tools.checkpoints is not None,
+            },
+        )
 
     def _finish(
         self,
