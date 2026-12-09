@@ -55,7 +55,7 @@ class CheckpointStore:
             raise CheckpointError("proposed content must be text")
         target = self._target(path, allow_missing=True)
         base_exists = target.exists()
-        before = target.read_bytes() if base_exists else b""
+        before = self._read_bounded(target) if base_exists else b""
         return self._stage_bytes(target, base_exists, before, proposed_text, run_id)
 
     def stage_replacement(
@@ -101,7 +101,7 @@ class CheckpointStore:
 
     def _read_lf_text(self, path: str) -> tuple[Path, bytes, str]:
         target = self._target(path)  # existing regular file only
-        before = target.read_bytes()
+        before = self._read_bounded(target)
         text = self._decode_bounded(before)
         crlf_count = before.count(b"\r\n")
         lf_count = before.count(b"\n") - crlf_count
@@ -322,6 +322,15 @@ class CheckpointStore:
         undone = self._with_status(checkpoint, "undone")
         self._save(undone)
         return undone
+
+    @staticmethod
+    def _read_bounded(target: Path) -> bytes:
+        """Read at most the limit plus a one-byte sentinel from the open descriptor."""
+        with target.open("rb") as stream:
+            data = stream.read(_MAX_FILE_BYTES + 1)
+        if len(data) > _MAX_FILE_BYTES:
+            raise CheckpointError("file exceeds the 256 KB checkpoint limit")
+        return data
 
     @staticmethod
     def _decode_bounded(content: bytes) -> str:

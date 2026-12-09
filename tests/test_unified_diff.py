@@ -31,6 +31,23 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual("x\nnew\ny\n", apply_unified_diff("x\ny\n", "@@ -1,0 +2,1 @@\n+new\n"))
         self.assertEqual("x\n", apply_unified_diff("x\ny\n", "@@ -2 +1,0 @@\n-y\n"))
 
+    def test_new_start_must_match_result_position(self) -> None:
+        # nonempty new ranges
+        for new in ("+2,2", "+0,2", "+3,2"):
+            with self.subTest(new), self.assertRaises(ValueError):
+                apply_unified_diff(SRC, FIX.replace("+1,2", new))
+        # empty new ranges name the line before the gap
+        with self.assertRaises(ValueError):
+            apply_unified_diff("x\ny\n", "@@ -2 +2,0 @@\n-y\n")
+        self.assertEqual("x\n", apply_unified_diff("x\ny\n", "@@ -2 +1,0 @@\n-y\n"))
+        self.assertEqual("y\n", apply_unified_diff("x\ny\n", "@@ -1 +0,0 @@\n-x\n"))
+        # an earlier hunk that grows the file shifts later new coordinates
+        text = "a\nb\nc\nd\n"
+        grow = "@@ -1,1 +1,2 @@\n a\n+a2\n"
+        self.assertEqual("a\na2\nb\nc\nD\n", apply_unified_diff(text, grow + "@@ -4,1 +5,1 @@\n-d\n+D\n"))
+        with self.assertRaises(ValueError):  # old-side coordinate reused on the new side
+            apply_unified_diff(text, grow + "@@ -4,1 +4,1 @@\n-d\n+D\n")
+
     def test_final_newline_state_is_preserved(self) -> None:
         self.assertEqual("a\nB", apply_unified_diff("a\nb", "@@ -2 +2 @@\n-b\n+B"))
 
@@ -142,6 +159,35 @@ class ToolTests(UnifiedDiffCase):
             with self.subTest(args):
                 self.assertFalse(t2.execute(UNIFIED_DIFF_TOOL, args, run_id="r2").ok)
         self.assertEqual(1, len(self.tools.checkpoints.list()))
+
+
+class BoundedReadTests(UnifiedDiffCase):
+    def test_oversize_base_refused_for_every_staging_path_and_read_is_bounded(self) -> None:
+        from unittest.mock import patch
+
+        limit = 256_000
+        self.target.write_bytes(b"x" * (limit + 1))
+        self.assertFalse(self.call(path="app.py", diff="@@ -1 +1 @@\n-x\n+y").ok)
+        store = self.tools.checkpoints
+        with self.assertRaises(CheckpointError):
+            store.stage("app.py", "y\n")
+        with self.assertRaises(CheckpointError):
+            store.stage_replacement("app.py", "x", "y")
+        sizes: list[int] = []
+        real = Path.open
+
+        def spy(path, mode="r", *a, **k):
+            stream = real(path, mode, *a, **k)
+            if path.name == "app.py" and "b" in mode:
+                inner = stream.read
+                stream.read = lambda n=-1: (sizes.append(n), inner(n))[1]  # type: ignore[method-assign]
+            return stream
+
+        with patch.object(Path, "open", spy), self.assertRaises(CheckpointError):
+            store.stage("app.py", "y\n")
+        self.assertEqual([limit + 1], sizes)
+        self.target.write_bytes(b"x" * limit)  # exactly at the limit is still readable
+        self.assertEqual(limit, len(store._read_bounded(self.target)))
 
 
 class RedactionTests(UnifiedDiffCase):

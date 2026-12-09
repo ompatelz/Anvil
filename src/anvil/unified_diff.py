@@ -44,7 +44,7 @@ def apply_unified_diff(text: str, diff: str) -> str:
         if hunks > MAX_HUNKS:
             raise ValueError(f"diff has more than {MAX_HUNKS} hunks")
         old_start, old_count = int(m[1]), int(m[2] if m[2] is not None else 1)
-        new_count = int(m[4] if m[4] is not None else 1)
+        new_start, new_count = int(m[3]), int(m[4] if m[4] is not None else 1)
         # Standard convention: an empty old range names the line *before* the insertion point.
         begin = old_start if old_count == 0 else old_start - 1
         if begin < cursor:
@@ -52,6 +52,11 @@ def apply_unified_diff(text: str, diff: str) -> str:
         if begin + old_count > len(lines):
             raise ValueError(f"hunk {hunks}: range is beyond the end of the file")
         out.extend(lines[cursor:begin])
+        # Strict semantics: the new range must start where the output so far says it does
+        # (an empty new range names the line before the gap, like the old-side convention).
+        expected_new = len(out) if new_count == 0 else len(out) + 1
+        if new_start != expected_new:
+            raise ValueError(f"hunk {hunks}: new start does not match the result position")
         pos, seen_old, seen_new = begin, 0, 0
         i += 1
         while i < len(rows) and not rows[i].startswith("@@"):
