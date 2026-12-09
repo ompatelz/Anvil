@@ -2,11 +2,11 @@
 
 **An eval-driven terminal coding agent: every major design choice is tested for what it does to task success, cost, and safety.**
 
-**Status: durable approval activity and an operator-run Docker test command implemented locally.** Anvil keeps its own model/tool loop and uses an optional LangGraph layer to persist activity state while a proposed edit waits for review. Checkpoints, explicit CLI approval, stale-file checks, and undo are implemented. `anvil test` runs Anvil's own tests in a hardened Docker container. No live provider call, model-exposed shell or test tool, benchmark run, or measured result is claimed yet.
+Anvil saves a proposed edit as a checkpoint and pauses for review. Resume the activity to inspect the diff and decide whether to apply it. Run traces record the configuration, tool calls, and reported model usage. The offline evaluation pilot exercises the proposal flow and the scorer with fixed controls.
 
 Anvil is a transparent, hackable **coding-agent harness** for Python repositories: it owns the agent loop, tool boundaries, traces, and experiment controls while letting model providers plug in behind an adapter. Its research contribution is the evidence around the agent: controlled ablations of edit formats, repository context, and history compaction, with **cost per resolved issue** as the headline efficiency measure and resolve rate as the quality guardrail.
 
-## Run the first slice
+## Run the offline demo
 
 Requires Python 3.12 or newer. From the repository root in PowerShell:
 
@@ -55,6 +55,18 @@ Limits: 200 file reads attempted (failed parses count), 256 KB per file and 2 MB
 
 It is implemented and unit-tested offline but **not benchmarked**: there is no evidence yet that it improves resolve rate or reduces cost.
 
+### Run an evaluation
+
+```powershell
+python -m anvil.pilot
+```
+
+The offline pilot runs six synthetic tasks with scripted positive and negative
+controls. It checks the workflow and scorer without API calls. The hosted
+pilot compares model proposals on those tasks and requires a provider key.
+See the [evaluation plan](docs/EVALUATION_PLAN.md#paired-model-pilot) for the
+command, scoring rules, and artifact format.
+
 ### Estimate the API cost of a trace
 
 Run `anvil cost --trace PATH --run-id ID --prices prices.json` with a dated
@@ -97,7 +109,8 @@ What each run does:
 - No environment variables or credentials are passed (only four fixed `PYTHON*`/`HOME` values); no `.env` file, Docker socket, or host path other than the snapshot is mounted.
 - 300 s wall-clock timeout and a 256 KiB output cap enforced by the host. On either limit the container is force-removed. Output is shown with control characters replaced.
 
-Limits: see the [threat model](docs/THREAT_MODEL.md). Docker is hardening, not a complete security boundary, and this has been checked only on Docker Desktop (Linux engine) on Windows.
+The runner has passed on Docker Desktop for Windows and Ubuntu GitHub Actions.
+See the [threat model](docs/THREAT_MODEL.md) for the isolation limits.
 
 ## Start here
 
@@ -114,17 +127,6 @@ Limits: see the [threat model](docs/THREAT_MODEL.md). Docker is hardening, not a
 
 Most coding-agent demos show a successful run. Anvil is designed to show **which design choices caused success, what they cost, and how failures are contained**. A well-measured null result is useful; an unsupported claim that an agent is cheaper or safer is not.
 
-## Proposed first release
-
-Start with a small Python CLI, one model adapter, a narrow set of read/search/edit/test tools, Docker execution, explicit permissions, run traces, and a fixed task subset. Establish one honest baseline before adding ablations. Add a feature only when it strengthens the thesis or produces evidence worth presenting.
-
-Provider matrix expansion, repo-map variants, compaction strategies, subagents, MCP, and red-team evaluation can be considered as the core agent and evaluation harness mature. Prioritize work that improves the thesis or produces reproducible evidence.
-
-## What is not claimed yet
-
-- Any benchmark score, cost reduction, model comparison, or security block rate.
-- That the agent matches a commercial coding agent.
-- That a task-subset result represents a full benchmark.
-- That Docker alone makes arbitrary agent code safe.
-
-Every future result should link to the exact run artifacts, task subset, configuration, model version, and dated pricing data used.
+The available evidence is from scripted offline controls, unit tests, and the
+Docker smoke run. A live task-resolution baseline and cost comparison still
+require hosted runs with a pinned model, fixed tasks, and a dated rate table.

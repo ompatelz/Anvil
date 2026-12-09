@@ -6,9 +6,9 @@ Build Anvil as a transparent terminal coding agent whose design is evaluated thr
 
 ## Current state
 
-- The first mock-backed core is implemented: bounded async loop, scripted mock model, read-only workspace tools, JSONL traces, and unit tests. An optional LangChain chat-model adapter is covered with a fake model; no live provider call has been verified.
-- Model runs can stage existing-file replacements as durable checkpoints. The CLI displays the diff, requires interactive approval, checks the original file hash, applies atomically, and supports undo. This is not a complete permission engine or sandbox.
-- There is no model-exposed shell tool or benchmark evidence yet. `anvil test` is an operator-invoked, fixed Docker profile for Anvil's own tests (no host fallback, fake-executor tests in CI); it is hardening, not a complete security boundary, and agent tools do not use it.
+- The bounded async loop supports scripted models and optional OpenAI and Anthropic adapters. JSONL traces record run manifests and usage. A live provider call still needs verification.
+- Model runs can stage one proposal using whole-file, search/replace, or unified diff. The CLI displays the diff, requires interactive approval, checks the original file hash, applies atomically, and supports undo.
+- The scripted offline pilot checks the workflow and scorer. Hosted evaluation and pricing are opt-in through the pilot and cost commands. `anvil test` is the operator-run Docker profile for Anvil's own tests. Model tools remain scoped to repository inspection and staging proposals.
 - The filename-based secret-path filter is heuristic, not complete; keep demos on disposable workspaces without sensitive content.
 - Treat the supplied Anvil project brief as the seed specification; the project documents refine its scope and acceptance gates.
 - The first target is Python repositories and a small, fixed public task subset.

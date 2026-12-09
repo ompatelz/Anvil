@@ -24,7 +24,7 @@ The demo should show a complete story, not just a fast successful response.
 
 Use only after the bracketed values have been measured and the run artifacts are available.
 
-- Built **Anvil**, a sandboxed terminal coding agent in Python with permission-gated tools, provider adapters, and replayable traces; resolved **[X/Y tasks]** on **[named benchmark subset]** at **[$Z per resolved task]**.
+- Built **Anvil**, a Python terminal coding harness with durable edit approval, provider adapters, and run traces. A fixed offline pilot accepted **12/12** scripted positive controls and rejected **24/24** negative controls.
 - Ran paired ablations of **[edit format / repo map / compaction]** across **[N tasks and R repetitions]**; found **[measured effect]** on resolve rate and **[measured effect]** on tokens or cost per resolved task, with **[interval/uncertainty]**.
 - Implemented **[specific isolation and policy controls]** and evaluated them against **[N]** documented prompt-injection or sandbox cases; **[measured outcome]**, with **[limitations]**.
 
