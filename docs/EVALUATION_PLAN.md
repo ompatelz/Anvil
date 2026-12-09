@@ -31,7 +31,7 @@ Every run's JSONL trace now begins with one `run_manifest` event (seq 1), follow
 
 - **Source:** git `HEAD` revision of the running Anvil checkout, a `dirty` flag, and a count of changed paths (paths are not stored). If it cannot be determined (no git, not a checkout, source untracked by an enclosing repository, timeout) the manifest says `{"status": "unknown", "reason": <code>}` instead of guessing.
 - **Environment:** Python version and implementation, `sys.platform`, pointer width, the installed Anvil package version, and installed versions of `langchain-core`, `langchain-openai`, `langgraph`, `langgraph-checkpoint-sqlite` (`not_installed` when absent).
-- **Model:** adapter class and the model identifier string passed to the adapter (e.g. `openai/<model>`).
+- **Model:** adapter class and the model identifier string passed to the adapter (e.g. `openai/<model>`). For `--provider anthropic` runs the manifest also records `provider` and `requested_effort` (the requested value, not a measured one); these keys are absent for mock and OpenAI runs.
 - **Prompt:** the `PROMPT_VERSION` label plus the SHA-256 and length of the exact system prompt (the text is not stored).
 - **Tools:** exact tool names in presented order and a SHA-256 of the canonical JSON (sorted keys, compact separators) of every tool's name, description and parameter schema.
 - **Limits:** the Agent's actual `max_turns`, `max_tool_calls`, `max_repeated_tool_calls`, `model_timeout_seconds`, plus the tool output cap and whether edit proposals are enabled.

@@ -19,6 +19,42 @@ from .tools import WorkspaceTools
 from .trace import JsonlTrace
 from .workflow import EDIT_FORMATS, open_activity_graph
 
+PROVIDERS = ("openai", "anthropic")
+ANTHROPIC_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def _build_hosted_model(args: argparse.Namespace) -> LangChainModel:
+    """Build the provider-specific LangChain chat model. Keys come only from the environment."""
+    if args.provider == "anthropic":
+        try:
+            from langchain_anthropic import ChatAnthropic
+        except ImportError as exc:
+            raise SystemExit(
+                'Install Anvil with `pip install -e ".[anthropic,workflow]"` for --provider anthropic.'
+            ) from exc
+        effort = args.effort or "medium"
+        return LangChainModel(
+            ChatAnthropic(
+                model=args.model, effort=effort, timeout=args.model_timeout, max_retries=0
+            ),
+            model_name=f"anthropic/{args.model}",
+            provider="anthropic",
+            requested_effort=effort,
+        )
+    if args.effort:
+        raise SystemExit("--effort is only supported with --provider anthropic.")
+    try:
+        from langchain_openai import ChatOpenAI
+    except ImportError as exc:
+        raise SystemExit(
+            'Install Anvil with `pip install -e ".[openai,workflow]"` before using --model.'
+        ) from exc
+    return LangChainModel(
+        ChatOpenAI(model=args.model, timeout=args.model_timeout, max_retries=0),
+        model_name=f"openai/{args.model}",
+    )
+
+
 def _positive_int(value: str) -> int:
     number = int(value)
     if number < 1:
@@ -47,6 +83,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--model",
         help=(
             "optional OpenAI model identifier; requires openai and workflow extras and may incur API costs"
+        ),
+    )
+    parser.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        default="openai",
+        help="hosted model provider for --model (default: openai); anthropic needs the [anthropic] extra",
+    )
+    parser.add_argument(
+        "--effort",
+        choices=ANTHROPIC_EFFORTS,
+        help=(
+            "Anthropic only: requested output_config.effort. Defaults to 'medium', which is "
+            "explicit for Claude Sonnet 5.5 (its API default is 'high')"
         ),
     )
     parser.add_argument(
@@ -95,16 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_test_command(raw_args[1:])
     args = build_parser().parse_args(raw_args)
     if args.model:
-        try:
-            from langchain_openai import ChatOpenAI
-        except ImportError as exc:
-            raise SystemExit(
-                'Install Anvil with `pip install -e ".[openai,workflow]"` before using --model.'
-            ) from exc
-        model = LangChainModel(
-            ChatOpenAI(model=args.model, timeout=args.model_timeout, max_retries=0),
-            model_name=f"openai/{args.model}",
-        )
+        model = _build_hosted_model(args)
         task = args.task
         return _run_model_activity(args, task, model)
     else:
