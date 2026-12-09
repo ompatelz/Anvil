@@ -156,55 +156,75 @@ async def run_paired_pilot(
     if price_bytes is not None:
         prices = output_dir / "prices.json"
         prices.write_bytes(price_bytes)
-    attempts = []
-    model_id = None
-    for index, task in enumerate(TASKS):
-        order = arms if index % 2 == 0 else arms[::-1]
-        for arm in order:
-            model = model_factory()
-            if model_id is None:
-                model_id = model.model_name
-            elif model_id != model.model_name:
-                raise ValueError("both arms must use the same model identifier")
-            trace = output_dir / f"{task.task_id}.{arm.name}.jsonl"
-            attempt = await _attempt(task, arm, model, trace, max_turns=max_turns)
-            if prices is not None:
-                attempt["cost"] = estimate_run(trace, f"{task.task_id}.{arm.name}", prices)
-            attempts.append(attempt)
-
+    plan = [
+        (task, arm)
+        for index, task in enumerate(TASKS)
+        for arm in (arms if index % 2 == 0 else arms[::-1])
+    ]
     fixtures = json.dumps([task.__dict__ for task in TASKS], sort_keys=True).encode("utf-8")
+    attempts = []
     per_arm = {}
     for arm in arms:
-        rows = [attempt for attempt in attempts if attempt["arm"] == arm.name]
-        resolved = sum(bool(row["resolved"]) for row in rows)
-        summary = {"attempted": len(rows), "resolved": resolved}
+        per_arm[arm.name] = {"attempted": 0, "resolved": 0}
         if prices is not None:
-            estimates = [row["cost"]["estimated_cost_usd"] for row in rows]
-            total = (
-                sum((Decimal(estimate) for estimate in estimates), Decimal(0))
-                if all(estimate is not None for estimate in estimates) else None
+            per_arm[arm.name].update(
+                estimated_total_usd=None, estimated_cost_per_resolved_usd=None
             )
-            summary["estimated_total_usd"] = format(total, "f") if total is not None else None
-            summary["estimated_cost_per_resolved_usd"] = (
-                format(total / resolved, "f") if total is not None and resolved else None
-            )
-        per_arm[arm.name] = summary
     report = {
         "schema_version": 1,
         "fixture_version": PILOT_VERSION,
         "fixtures_sha256": hashlib.sha256(fixtures).hexdigest(),
-        "model_id": model_id,
+        "model_id": None,
         "max_turns": max_turns,
         "scorer": "python_ast_equality",
         "experiment": experiment,
         "arm_config_version": ARM_CONFIG_VERSION,
         "arms": {arm.name: arm.config() for arm in arms},
         "per_arm": per_arm,
+        "complete": False,
+        "planned_run_ids": [f"{task.task_id}.{arm.name}" for task, arm in plan],
         "attempts": attempts,
     }
     if experiment == "edit-format":
         report["per_format"] = per_arm  # key kept for readers of the original report
-    (output_dir / "report.json").write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+
+    def save_report() -> None:
+        staging = output_dir / ".report.json.tmp"
+        staging.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        staging.replace(output_dir / "report.json")
+
+    save_report()
+    for task, arm in plan:
+        model = model_factory()
+        if report["model_id"] is None:
+            report["model_id"] = model.model_name
+            save_report()
+        elif report["model_id"] != model.model_name:
+            raise ValueError("both arms must use the same model identifier")
+        run_id = f"{task.task_id}.{arm.name}"
+        trace = output_dir / f"{run_id}.jsonl"
+        attempt = await _attempt(task, arm, model, trace, max_turns=max_turns)
+        if prices is not None:
+            attempt["cost"] = estimate_run(trace, run_id, prices)
+        attempts.append(attempt)
+        summary = per_arm[arm.name]
+        summary["attempted"] += 1
+        summary["resolved"] += int(attempt["resolved"])
+        save_report()
+
+    if prices is not None:
+        for arm in arms:
+            summary = per_arm[arm.name]
+            estimates = [
+                row["cost"]["estimated_cost_usd"] for row in attempts if row["arm"] == arm.name
+            ]
+            if all(estimate is not None for estimate in estimates):
+                total = sum((Decimal(estimate) for estimate in estimates), Decimal(0))
+                summary["estimated_total_usd"] = format(total, "f")
+                if summary["resolved"]:
+                    summary["estimated_cost_per_resolved_usd"] = format(
+                        total / summary["resolved"], "f"
+                    )
+    report["complete"] = True
+    save_report()
     return report
