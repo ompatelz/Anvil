@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
+from anvil.cli import main
 from anvil.models import MockModel
 from anvil.paired_pilot import EDIT_FORMATS, run_paired_pilot
 from anvil.pilot import TASKS, _script
@@ -46,3 +48,28 @@ class PairedPilotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("run_manifest", manifest["type"])
             with self.assertRaises(FileExistsError):
                 await run_paired_pilot(lambda: MockModel(()), output)
+
+
+class PilotCommandTests(unittest.TestCase):
+    def test_forwards_model_and_limits_to_the_pilot_runner(self):
+        model = MockModel(())
+
+        async def run(factory, output, *, max_turns, prices):
+            self.assertIs(model, factory())
+            self.assertEqual(Path("pilot-out"), output)
+            self.assertEqual(2, max_turns)
+            self.assertEqual(Path("prices.json"), prices)
+            return {"per_format": {"whole-file": {"resolved": 1, "attempted": 6}}}
+
+        with (
+            patch("anvil.cli._build_hosted_model", return_value=model) as build,
+            patch("anvil.cli.run_paired_pilot", side_effect=run),
+        ):
+            self.assertEqual(0, main([
+                "pilot", "--model", "claude-sonnet-5-5", "--effort", "medium",
+                "--out", "pilot-out", "--max-turns", "2", "--prices", "prices.json",
+            ]))
+        args = build.call_args.args[0]
+        self.assertEqual("anthropic", args.provider)
+        self.assertEqual("claude-sonnet-5-5", args.model)
+        self.assertEqual("medium", args.effort)

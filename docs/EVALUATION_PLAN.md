@@ -93,6 +93,14 @@ Public coding benchmarks may overlap with model training data. State this limita
 
 ## Paired model pilot
 
+With the relevant provider extra installed and a key available in the
+environment, launch the paired pilot with an explicit model and a new output
+directory. This makes billable API calls.
+
+```powershell
+anvil pilot --provider anthropic --model claude-sonnet-5-5 --effort medium --out .anvil/pilots/sonnet-edit-formats
+```
+
 Call `await run_paired_pilot(model_factory, output_dir)` from
 `anvil.paired_pilot` with a factory that returns a fresh Anvil model adapter
 using one fixed configuration. The runner compares whole-file and
