@@ -6,6 +6,7 @@ import hashlib
 import json
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,13 +17,68 @@ from .pilot import FILE, PILOT_VERSION, TASKS, Task, score
 from .tools import WorkspaceTools
 from .trace import JsonlTrace
 
-EDIT_FORMATS = ("whole-file", "search-replace")
+EDIT_FORMATS = ("whole-file", "search-replace")  # default pair; the original invocation
+EDIT_FORMAT_CHOICES = ("whole-file", "search-replace", "unified-diff")
+EXPERIMENTS = ("edit-format", "repo-map", "history")
+ARM_CONFIG_VERSION = 1
+
+
+@dataclass(frozen=True)
+class Arm:
+    """One configuration of the single factor under test; everything else is held fixed."""
+
+    name: str
+    edit_format: str
+    repo_map: bool = False
+    history_window_turns: int | None = None
+
+    def config(self) -> dict[str, object]:
+        return {
+            "edit_format": self.edit_format,
+            "repo_map": self.repo_map,
+            "history_window_turns": self.history_window_turns,
+        }
+
+
+def build_arms(
+    experiment: str = "edit-format",
+    *,
+    edit_formats: tuple[str, str] = EDIT_FORMATS,
+    edit_format: str = "whole-file",
+    history_window: int | None = None,
+) -> tuple[Arm, Arm]:
+    """Return the two arms of exactly one experiment, rejecting settings of any other factor."""
+    if experiment not in EXPERIMENTS:
+        raise ValueError(f"unknown experiment: {experiment!r}")
+    if edit_format not in EDIT_FORMAT_CHOICES:
+        raise ValueError(f"unknown edit format: {edit_format!r}")
+    if experiment != "history" and history_window is not None:
+        raise ValueError("a history window is only valid for the history experiment")
+    if experiment == "edit-format":
+        if edit_format != "whole-file":
+            raise ValueError("the edit-format experiment sets its own formats; omit edit_format")
+        if len(edit_formats) != 2 or edit_formats[0] == edit_formats[1] or any(
+            item not in EDIT_FORMAT_CHOICES for item in edit_formats
+        ):
+            raise ValueError("edit-format needs two different, known edit formats")
+        return tuple(Arm(name, name) for name in edit_formats)  # type: ignore[return-value]
+    if tuple(edit_formats) != EDIT_FORMATS:
+        raise ValueError("edit formats can only be chosen for the edit-format experiment")
+    if experiment == "repo-map":
+        return (Arm("repo-map-off", edit_format), Arm("repo-map-on", edit_format, repo_map=True))
+    if history_window is None or isinstance(history_window, bool) or history_window < 1:
+        raise ValueError("the history experiment needs a positive history window")
+    return (
+        Arm("history-full", edit_format),
+        Arm(f"history-last-{history_window}", edit_format, history_window_turns=history_window),
+    )
 
 
 async def _attempt(
-    task: Task, edit_format: str, model: Model, trace: Path, *, max_turns: int
+    task: Task, arm: Arm, model: Model, trace: Path, *, max_turns: int
 ) -> dict[str, object]:
-    run_id = f"{task.task_id}.{edit_format}"
+    edit_format = arm.edit_format
+    run_id = f"{task.task_id}.{arm.name}"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / FILE).write_bytes(task.buggy.encode("utf-8"))
@@ -30,6 +86,8 @@ async def _attempt(
             root,
             enable_edit_proposals=edit_format == "whole-file",
             enable_search_replace=edit_format == "search-replace",
+            enable_unified_diff=edit_format == "unified-diff",
+            enable_repo_map=arm.repo_map,
         )
         prompt, version = edit_prompt_for_format(edit_format)
         agent = Agent(
@@ -37,6 +95,7 @@ async def _attempt(
             tools=tools,
             trace=JsonlTrace(trace),
             max_turns=max_turns,
+            history_window_turns=arm.history_window_turns,
             system_prompt=prompt,
             prompt_version=version,
         )
@@ -56,6 +115,7 @@ async def _attempt(
     return {
         "run_id": run_id,
         "task_id": task.task_id,
+        "arm": arm.name,
         "edit_format": edit_format,
         "agent_status": result.status,
         "proposal_staged": proposal is not None,
@@ -71,14 +131,26 @@ async def run_paired_pilot(
     *,
     max_turns: int = 4,
     prices: Path | None = None,
+    experiment: str = "edit-format",
+    edit_formats: tuple[str, str] = EDIT_FORMATS,
+    edit_format: str = "whole-file",
+    history_window: int | None = None,
 ) -> dict[str, object]:
     """Record a paired snapshot for six tasks in a new artifact directory.
+
+    One experiment per run: `edit-format` (default: whole-file vs search-replace; `edit_formats`
+    may name any two formats), `repo-map` (off vs on) or `history` (full vs last N turns). Every
+    other setting is identical across the two arms and recorded in the report.
 
     Model calls use the supplied adapter. The scorer inspects checkpoint bytes
     using AST equality and requires the intended path. No proposal is applied.
     """
     if max_turns < 1:
         raise ValueError("max_turns must be positive")
+    arms = build_arms(
+        experiment, edit_formats=tuple(edit_formats), edit_format=edit_format,
+        history_window=history_window,
+    )
     price_bytes = prices.read_bytes() if prices is not None else None
     output_dir.mkdir(parents=True, exist_ok=False)
     if price_bytes is not None:
@@ -87,23 +159,23 @@ async def run_paired_pilot(
     attempts = []
     model_id = None
     for index, task in enumerate(TASKS):
-        order = EDIT_FORMATS if index % 2 == 0 else EDIT_FORMATS[::-1]
-        for edit_format in order:
+        order = arms if index % 2 == 0 else arms[::-1]
+        for arm in order:
             model = model_factory()
             if model_id is None:
                 model_id = model.model_name
             elif model_id != model.model_name:
                 raise ValueError("both arms must use the same model identifier")
-            trace = output_dir / f"{task.task_id}.{edit_format}.jsonl"
-            attempt = await _attempt(task, edit_format, model, trace, max_turns=max_turns)
+            trace = output_dir / f"{task.task_id}.{arm.name}.jsonl"
+            attempt = await _attempt(task, arm, model, trace, max_turns=max_turns)
             if prices is not None:
-                attempt["cost"] = estimate_run(trace, f"{task.task_id}.{edit_format}", prices)
+                attempt["cost"] = estimate_run(trace, f"{task.task_id}.{arm.name}", prices)
             attempts.append(attempt)
 
     fixtures = json.dumps([task.__dict__ for task in TASKS], sort_keys=True).encode("utf-8")
-    per_format = {}
-    for edit_format in EDIT_FORMATS:
-        rows = [attempt for attempt in attempts if attempt["edit_format"] == edit_format]
+    per_arm = {}
+    for arm in arms:
+        rows = [attempt for attempt in attempts if attempt["arm"] == arm.name]
         resolved = sum(bool(row["resolved"]) for row in rows)
         summary = {"attempted": len(rows), "resolved": resolved}
         if prices is not None:
@@ -116,7 +188,7 @@ async def run_paired_pilot(
             summary["estimated_cost_per_resolved_usd"] = (
                 format(total / resolved, "f") if total is not None and resolved else None
             )
-        per_format[edit_format] = summary
+        per_arm[arm.name] = summary
     report = {
         "schema_version": 1,
         "fixture_version": PILOT_VERSION,
@@ -124,9 +196,14 @@ async def run_paired_pilot(
         "model_id": model_id,
         "max_turns": max_turns,
         "scorer": "python_ast_equality",
-        "per_format": per_format,
+        "experiment": experiment,
+        "arm_config_version": ARM_CONFIG_VERSION,
+        "arms": {arm.name: arm.config() for arm in arms},
+        "per_arm": per_arm,
         "attempts": attempts,
     }
+    if experiment == "edit-format":
+        report["per_format"] = per_arm  # key kept for readers of the original report
     (output_dir / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )

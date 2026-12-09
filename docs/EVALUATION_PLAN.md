@@ -109,6 +109,33 @@ arm order. It scores proposed bytes with AST equality and leaves proposals
 unapplied. Use a new output directory. It receives one trace per attempt and
 a JSON report containing the task fixture hash and per-format counts.
 
+### Choosing the experiment
+
+Each run compares exactly two arms of **one** factor; every other setting is
+identical across the arms and written to `report.json` (`experiment`, `arms`
+with per-arm `edit_format` / `repo_map` / `history_window_turns`, and
+`arm_config_version`). Mixing factors is refused before any model call.
+
+| `--experiment` | Arms | Extra flags |
+|---|---|---|
+| `edit-format` (default) | `whole-file` vs `search-replace`; `--edit-formats A B` picks any two of whole-file, search-replace, unified-diff | none else |
+| `repo-map` | `repo-map-off` vs `repo-map-on` (`python_repo_map` offered) | `--edit-format` fixes the format (default whole-file) |
+| `history` | `history-full` vs `history-last-N` | `--history-window N` (required, positive); `--edit-format` as above |
+
+```powershell
+anvil pilot --model claude-sonnet-5-5 --edit-formats whole-file unified-diff --out .anvil/pilots/wf-vs-ud
+anvil pilot --model claude-sonnet-5-5 --experiment repo-map --out .anvil/pilots/map
+anvil pilot --model claude-sonnet-5-5 --experiment history --history-window 2 --out .anvil/pilots/hist
+```
+
+The default invocation is unchanged: same arms, run IDs and trace names, and the
+original `per_format` and `attempts` keys remain (the report adds `per_arm`, `arm`, `experiment`
+and `arms`; `per_format` is only emitted for the edit-format experiment).
+Pair order alternates by task in every experiment. Scoring is unchanged
+(checkpoint bytes, AST equality, nothing applied). The repo map changes the tool
+schema only, not the prompt; the history window is truncation of earlier turns,
+not summarization. Tests use mock adapters only; no experiment has been run with a hosted model.
+
 Pass `prices=Path(...)` to include flat-rate estimates. The runner saves the
 rate table with the report, includes failed attempts in cost totals, and
 leaves cost per resolution unavailable if any cost is missing or the arm
