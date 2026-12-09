@@ -141,6 +141,7 @@ def build_run_manifest(
     system_prompt: str,
     tool_specs: Sequence[ToolSpec],
     limits: Mapping[str, object],
+    history: Mapping[str, object] | None = None,
     source: Mapping[str, object] | None = None,
     environment: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
@@ -164,4 +165,5 @@ def build_run_manifest(
             "schema_sha256": tool_schema_fingerprint(tool_specs),
         },
         "limits": dict(limits),
+        "history": dict(history) if history is not None else {"strategy": "none"},
     }
