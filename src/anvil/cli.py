@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .agent import Agent
 from .checkpoints import CheckpointError, CheckpointStore
+from .cost import run_cost_command
 from .langchain_model import LangChainModel
 from .models import MockModel, Model, ModelResponse, ToolCall
 from .sandbox import DEFAULT_IMAGE, SandboxError, run_tests
@@ -68,6 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args and raw_args[0] == "cost":
+        return run_cost_command(raw_args[1:])
     if raw_args and raw_args[0] == "checkpoint":
         return _run_checkpoint_command(raw_args[1:])
     if raw_args and raw_args[0] == "resume":
