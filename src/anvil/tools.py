@@ -283,6 +283,11 @@ class WorkspaceTools:
         raw = arguments.get("path", ".")
         start = self._workspace_path(raw)
         self._reject_sensitive(start)
+        skip = lambda p: p.name in _IGNORED_DIRECTORIES or self._is_sensitive(p)
+        if any(skip(self.root / part) for part in start.relative_to(self.root).parts[:-1]) or (
+            start.is_dir() and start != self.root and skip(start)
+        ):
+            raise ValueError("path is inside an ignored directory")
         probe = self.root
         for part in Path(raw).parts:  # resolve() hides links in the middle of the path
             probe = probe / part
@@ -291,7 +296,7 @@ class WorkspaceTools:
         return build_repo_map(
             start,
             self.root,
-            skip_dir=lambda p: p.name in _IGNORED_DIRECTORIES or self._is_sensitive(p),
+            skip_dir=skip,
             skip_file=self._is_sensitive,
             max_chars=self.max_output_chars,
         )

@@ -64,7 +64,7 @@ Caveats when comparing: `search-replace` cannot create new files, so tasks needi
 
 ## Repo map (ablation factor)
 
-`--repo-map` offers `python_repo_map` (static `ast` symbol names and line numbers; see README). Status: implemented and unit-tested; **not benchmarked**. Limits that affect interpretation: Python only; caps of 200 files / 6,000 characters mean large repositories get a truncated, path-ordered prefix rather than a relevance-ranked map; no ranking, signatures or call graph. The tool changes the tool-schema hash in the run manifest but not the system prompt, so the factor is "tool offered", not "model told to use it". Count map calls, truncated outputs and skipped files per run, and hold the edit format fixed when comparing against the baseline. No pilot or scored run exists; evaluation fixtures and the runner are owned separately.
+`--repo-map` offers `python_repo_map` (static `ast` symbol names and line numbers; see README). Status: implemented and unit-tested; **not benchmarked**. Limits that affect interpretation: Python only; caps of 200 read attempts / 6,000 characters mean large repositories get a truncated, path-ordered prefix rather than a relevance-ranked map; no ranking, signatures or call graph. The tool changes the tool-schema hash in the run manifest but not the system prompt, so the factor is "tool offered", not "model told to use it". Count map calls, truncated outputs and skipped files per run, and hold the edit format fixed when comparing against the baseline. No pilot or scored run exists; evaluation fixtures and the runner are owned separately.
 
 ## Ablation method
 

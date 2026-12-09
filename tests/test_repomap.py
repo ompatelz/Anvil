@@ -9,6 +9,9 @@ from pathlib import Path
 
 from anvil.cli import build_parser
 from anvil.manifest import tool_schema_fingerprint
+from unittest import mock
+
+from anvil import repomap
 from anvil.tools import REPO_MAP_TOOL, WorkspaceTools
 
 # Same read-only fingerprint measured on the base commit; the flag must not change it when off.
@@ -89,7 +92,7 @@ class RepoMapTest(unittest.TestCase):
             (self.root / f"m{i:03}.py").write_text("def f(): pass\n", encoding="utf-8")
         big = WorkspaceTools(self.root, enable_repo_map=True, max_output_chars=10_000_000)
         out = big.execute(REPO_MAP_TOOL, {}).output
-        self.assertIn("200-file limit", out)
+        self.assertIn("200-read limit", out)
         self.assertEqual(sum(1 for l in out.splitlines() if l.endswith(".py")), 200)
         small = WorkspaceTools(self.root, enable_repo_map=True, max_output_chars=50)
         self.assertLessEqual(len(small.execute(REPO_MAP_TOOL, {}).output), 50 + 30)
@@ -112,6 +115,63 @@ class RepoMapTest(unittest.TestCase):
         self.assertNotIn("escaped", self.run_map().output)
         self.assertFalse(self.run_map(path="lnk").ok)
         self.assertFalse(self.run_map(path="lnk/x.py").ok)
+
+    def test_visited_entries_count_directories(self) -> None:
+        for i in range(30):
+            (self.root / f"d{i:02}").mkdir()  # directories only: no filename ever counted
+        with mock.patch.object(repomap, "MAX_SCANNED_ENTRIES", 10):
+            out = self.run_map().output
+        self.assertIn("10-entry limit", out)
+
+    def test_failed_parses_count_toward_read_limit(self) -> None:
+        for i in range(8):
+            (self.root / f"bad{i}.py").write_text("def (:\n", encoding="utf-8")
+        with mock.patch.object(repomap, "MAX_READS", 3):
+            out = self.run_map().output
+        self.assertIn("3-read limit", out)
+        self.assertIn("a.py", out)  # sorted first, parsed
+        self.assertNotIn("bad2.py", out)
+
+    def test_bytes_enforced_at_read_time(self) -> None:
+        # A file that grew after stat (or lies about size) must not be read past the limit.
+        data = repomap._read_limited(self.root / "b.py", 10)
+        self.assertEqual(len(data), 11)
+        (self.root / "big.py").write_text("x = 1\n" * 100, encoding="utf-8")
+        with mock.patch.object(repomap, "MAX_FILE_BYTES", 50):
+            out = self.run_map().output
+        self.assertNotIn("big.py", out)
+        self.assertIn("skipped", out)
+        with mock.patch.object(repomap, "MAX_TOTAL_BYTES", 20):
+            self.assertIn("20-byte input limit", self.run_map().output)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs POSIX FIFOs")
+    def test_special_files_not_read(self) -> None:
+        os.mkfifo(self.root / "pipe.py")
+        self.assertNotIn("pipe.py", self.run_map().output)
+        self.assertFalse(self.run_map(path="pipe.py").ok)
+        with self.assertRaises(OSError):
+            repomap._read_limited(self.root / "pipe.py", 10)
+
+    def test_ignored_ancestors_rejected_for_explicit_paths(self) -> None:
+        for name in ("node_modules", ".git", "__pycache__"):
+            (self.root / name / "pkg").mkdir(parents=True)
+            (self.root / name / "pkg" / "m.py").write_text("def dep(): pass\n", encoding="utf-8")
+            self.assertFalse(self.run_map(path=f"{name}/pkg/m.py").ok, name)
+            self.assertFalse(self.run_map(path=f"{name}/pkg").ok, name)
+            self.assertFalse(self.run_map(path=name).ok, name)
+        self.assertFalse(self.run_map(path="x/../node_modules/pkg/m.py").ok)
+
+    def test_casefold_ties_are_ordered(self) -> None:
+        names = ["A.py", "a.py"]
+        if os.path.exists(self.root / "A.py") and os.path.samefile(self.root / "A.py", self.root / "a.py"):
+            self.skipTest("case-insensitive filesystem")
+        for n in names:
+            (self.root / n).write_text("def f(): pass\n", encoding="utf-8")
+        self.assertEqual(
+            repomap._sort_key("A.py") < repomap._sort_key("a.py"), True
+        )
+        listed = [l for l in self.run_map().output.splitlines() if l.endswith(".py")]
+        self.assertEqual(listed[:2], ["A.py", "a.py"])
 
 
 if __name__ == "__main__":
