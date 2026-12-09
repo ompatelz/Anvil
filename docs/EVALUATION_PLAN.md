@@ -86,3 +86,13 @@ Public coding benchmarks may overlap with model training data. State this limita
 - Per-run JSONL trace, summary, patch/diff, test/evaluator output, exit status, and failure label.
 - Analysis script/notebook, exact reproduction commands, and generated tables/plots.
 - A deviation log covering exclusions, retries, crashes, provider outages, and incomplete campaigns.
+
+## Offline workflow pilot (implemented, pilot version 1)
+
+`src/anvil/pilot.py`, tested by `tests/test_pilot.py`. **This is an offline workflow pilot, not a model benchmark and not a capability result.** No model, provider, network, shell, or generated-code execution is involved.
+
+- **Tasks:** 6 benign synthetic one-function Python bug fixes (arithmetic, text formatting, boolean logic), defined in the module with a fixed reference file each. No third-party benchmark data, no security tasks.
+- **Attempts:** 6 arms x 6 tasks = 36 deterministic scripted attempts played through the real `Agent`, proposal tools and checkpoint approve/reject path (`MockModel`, `approve_and_apply(confirmed=True)` or `reject`). Positive controls: `whole_file_correct`, `search_replace_correct` (expected resolved). Negative controls (expected unresolved): `whole_file_wrong_fix`, `search_replace_bad_old` (edit fails, nothing staged), `no_proposal`, `correct_but_rejected`.
+- **Scoring:** trusted and fixed: the final file is parsed (never executed) and its AST compared with the fixed reference; unparsable counts as unresolved. A sanity check requires the scorer to reject every buggy file and accept every reference. The pilot passes only if every attempt matches its expected outcome.
+- **Run:** `PYTHONPATH=src python -m anvil.pilot [--out results.json]` (exit 0 = all controls matched). Output is canonical JSON (aggregate + per-attempt, no timestamps or paths), byte-identical across runs; `fixtures_sha256` identifies the task/arm definitions.
+- **Limits:** scripted outcomes only, so the "resolve rate" measures the harness, not Anvil or any model. AST equality is structural, not behavioural: an equivalent but differently-written fix would score unresolved, and no tests are executed. Not recorded: source revision (run from a clean checkout and record `git rev-parse HEAD` yourself), tokens/cost/latency (the mock reports none), traces (discarded). Do not cite it as benchmark evidence.
