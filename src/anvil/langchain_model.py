@@ -15,8 +15,18 @@ class LangChainModel:
     not require LangChain; the dependency is needed when ``complete`` runs.
     """
 
-    def __init__(self, chat_model: Any, *, model_name: str | None = None) -> None:
+    def __init__(
+        self,
+        chat_model: Any,
+        *,
+        model_name: str | None = None,
+        provider: str | None = None,
+        requested_effort: str | None = None,
+    ) -> None:
         self.chat_model = chat_model
+        # Reproducibility identity only; the manifest records them when set.
+        self.provider = provider
+        self.requested_effort = requested_effort
         self._model_name = model_name or str(
             getattr(chat_model, "model_name", None)
             or getattr(chat_model, "model", None)

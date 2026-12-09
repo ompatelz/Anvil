@@ -24,6 +24,7 @@ PACKAGE_NAME = "anvil-coding-agent"
 TRACKED_DEPENDENCIES = (
     "langchain-core",
     "langchain-openai",
+    "langchain-anthropic",
     "langgraph",
     "langgraph-checkpoint-sqlite",
 )
@@ -147,14 +148,18 @@ def build_run_manifest(
 ) -> dict[str, object]:
     """Build the JSON-serializable manifest for one run."""
     adapter = type(model)
+    model_identity = {
+        "adapter": f"{adapter.__module__}.{adapter.__qualname__}",
+        "model_id": model.model_name,
+    }
+    for key in ("provider", "requested_effort"):  # absent for mock/default OpenAI runs
+        if (value := getattr(model, key, None)) is not None:
+            model_identity[key] = value
     return {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "source": dict(source) if source is not None else collect_source_identity(),
         "environment": dict(environment) if environment is not None else collect_environment(),
-        "model": {
-            "adapter": f"{adapter.__module__}.{adapter.__qualname__}",
-            "model_id": model.model_name,
-        },
+        "model": model_identity,
         "prompt": {
             "version": prompt_version,
             "system_prompt_sha256": sha256_text(system_prompt),
