@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import math
 import sys
 import uuid
 from collections.abc import Sequence
+from decimal import DecimalException
 from pathlib import Path
 
 from .agent import Agent
@@ -14,6 +16,7 @@ from .checkpoints import CheckpointError, CheckpointStore
 from .cost import run_cost_command
 from .langchain_model import LangChainModel
 from .models import MockModel, Model, ModelResponse, ToolCall
+from .paired_pilot import run_paired_pilot
 from .sandbox import DEFAULT_IMAGE, SandboxError, run_tests
 from .tools import WorkspaceTools
 from .trace import JsonlTrace
@@ -143,6 +146,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args and raw_args[0] == "pilot":
+        return _run_paired_pilot_command(raw_args[1:])
     if raw_args and raw_args[0] == "cost":
         return run_cost_command(raw_args[1:])
     if raw_args and raw_args[0] == "checkpoint":
@@ -190,6 +195,36 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"pending checkpoint: {checkpoint.checkpoint_id}")
                 print(f"review with: anvil checkpoint show {checkpoint.checkpoint_id}")
     return 0 if result.status == "completed" else 1
+
+
+def _run_paired_pilot_command(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="anvil pilot", description="Compare two edit formats on six synthetic tasks."
+    )
+    parser.add_argument("--provider", choices=PROVIDERS, default="anthropic")
+    parser.add_argument("--model", required=True, help="hosted model identifier (billable)")
+    parser.add_argument("--effort", choices=ANTHROPIC_EFFORTS)
+    parser.add_argument("--out", type=Path, required=True, help="new directory for traces and report")
+    parser.add_argument("--prices", type=Path, help="dated local price table for cost estimates")
+    parser.add_argument("--max-turns", type=_positive_int, default=4)
+    parser.add_argument("--model-timeout", type=float, default=120.0)
+    args = parser.parse_args(argv)
+    if not math.isfinite(args.model_timeout) or args.model_timeout <= 0:
+        parser.error("--model-timeout must be finite and positive")
+    try:
+        report = asyncio.run(run_paired_pilot(
+            lambda: _build_hosted_model(args),
+            args.out,
+            max_turns=args.max_turns,
+            prices=args.prices,
+        ))
+    except (OSError, ValueError, DecimalException) as exc:
+        print(f"pilot error: {exc}", file=sys.stderr)
+        return 2
+    for edit_format, counts in report["per_format"].items():
+        print(f"{edit_format}: {counts['resolved']}/{counts['attempted']} resolved")
+    print(f"report: {args.out / 'report.json'}")
+    return 0
 
 
 def _run_model_activity(args: argparse.Namespace, task: str, model: Model) -> int:
