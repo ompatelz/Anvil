@@ -62,6 +62,10 @@ Select with `--edit-format whole-file|search-replace|unified-diff`; the CLI offe
 
 Caveats when comparing: `search-replace` cannot create new files, so tasks needing new files are not equivalent between arms; it refuses files with mixed line endings and a non-unique `old`, which counts as an edit failure to be tallied by format. Each format now has a tool-specific system prompt version, recorded with its hash in the run manifest; keep the shared instructions identical and compare only the necessary tool guidance. `unified-diff` is stricter than search-replace (exact line numbers, correct counts, no fuzz), so invalid-hunk edit failures (wrong line numbers or counts are common model errors) should be tallied by format; it cannot create files. Prompt identity is `anvil-edit-unified-diff-v1`. No pilot or scored run exists for any variant.
 
+## Repo map (ablation factor)
+
+`--repo-map` offers `python_repo_map` (static `ast` symbol names and line numbers; see README). Status: implemented and unit-tested; **not benchmarked**. Limits that affect interpretation: Python only; caps of 200 read attempts / 6,000 characters mean large repositories get a truncated, path-ordered prefix rather than a relevance-ranked map; no ranking, signatures or call graph. The tool changes the tool-schema hash in the run manifest but not the system prompt, so the factor is "tool offered", not "model told to use it". Count map calls, truncated outputs and skipped files per run, and hold the edit format fixed when comparing against the baseline. No pilot or scored run exists; evaluation fixtures and the runner are owned separately.
+
 ## Ablation method
 
 1. Freeze the baseline configuration and task list.
@@ -86,6 +90,23 @@ Public coding benchmarks may overlap with model training data. State this limita
 - Per-run JSONL trace, summary, patch/diff, test/evaluator output, exit status, and failure label.
 - Analysis script/notebook, exact reproduction commands, and generated tables/plots.
 - A deviation log covering exclusions, retries, crashes, provider outages, and incomplete campaigns.
+
+## Paired model pilot
+
+Call `await run_paired_pilot(model_factory, output_dir)` from
+`anvil.paired_pilot` with a factory that returns a fresh Anvil model adapter
+using one fixed configuration. The runner compares whole-file and
+search/replace proposals on the same six synthetic tasks with alternating
+arm order. It scores proposed bytes with AST equality and leaves proposals
+unapplied. Use a new output directory. It receives one trace per attempt and
+a JSON report containing the task fixture hash and per-format counts.
+
+Pass `prices=Path(...)` to include flat-rate estimates. The runner saves the
+rate table with the report, includes failed attempts in cost totals, and
+leaves cost per resolution unavailable if any cost is missing or the arm
+resolves zero tasks. A hosted adapter makes billable calls within its own
+configured limits. This synthetic pilot is an initial comparison on six
+known tasks with an exact structural scorer.
 
 ## Offline workflow pilot (implemented, pilot version 1)
 

@@ -23,6 +23,7 @@ class ActivityState(TypedDict, total=False):
     max_turns: int
     model_timeout_seconds: float
     edit_format: str
+    repo_map: bool
     history_window_turns: int
     agent_status: str
     final_message: str
@@ -67,6 +68,7 @@ def open_activity_graph(
                 enable_edit_proposals=edit_format == "whole-file",
                 enable_search_replace=edit_format == "search-replace",
                 enable_unified_diff=edit_format == "unified-diff",
+                enable_repo_map=bool(state.get("repo_map", False)),
             )
             agent = Agent(
                 model=model_factory(state),
