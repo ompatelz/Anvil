@@ -144,7 +144,8 @@ class WorkspaceTools:
             if self.checkpoints is None or not self.enable_edit_proposals:
                 return ToolOutcome("File edit proposals are disabled for this run.", False)
             try:
-                self._check_keys(arguments, {"path", "content"})
+                if set(arguments) != {"path", "content"}:
+                    raise ValueError("arguments must be exactly path and content")
                 path = arguments.get("path")
                 content = arguments.get("content")
                 if not isinstance(path, str) or not isinstance(content, str):

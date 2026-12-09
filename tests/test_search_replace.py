@@ -383,6 +383,30 @@ class TraceRedactionTests(SearchReplaceTestCase):
         self.assertIn('"content_redacted": true', trace_text)
         self.assertIn('"content_sha256"', trace_text)
 
+    def test_malformed_whole_file_arguments_do_not_leak_into_trace(self) -> None:
+        tools = WorkspaceTools(self.root, enable_edit_proposals=True)
+        trace_path = self.root / "malformed.jsonl"
+        model = MockModel(
+            responses=(
+                ModelResponse(tool_calls=(
+                    ToolCall("w-1", "propose_file_edit", {
+                        "path": "app.py", "content": {"nested": SECRET_NEW},
+                    }),
+                    ToolCall("w-2", "propose_file_edit", {
+                        "path": "app.py", "content": SECRET_NEW, SECRET_OLD: SECRET_NEW,
+                    }),
+                )),
+                ModelResponse(content="done"),
+            )
+        )
+        asyncio.run(Agent(model=model, tools=tools, trace=JsonlTrace(trace_path)).run("t"))
+        trace_text = trace_path.read_text(encoding="utf-8")
+        self.assertNotIn(SECRET_NEW, trace_text)
+        self.assertNotIn(SECRET_OLD, trace_text)
+        events = [json.loads(line) for line in trace_text.splitlines()]
+        outcomes = [event["data"]["ok"] for event in events if event["type"] == "tool_result"]
+        self.assertEqual([False, False], outcomes)
+
 
 class CliAndActivityTests(unittest.TestCase):
     def test_edit_format_flag_defaults_to_whole_file_and_validates(self) -> None:
