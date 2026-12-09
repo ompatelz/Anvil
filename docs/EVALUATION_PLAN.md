@@ -62,6 +62,10 @@ Select with `--edit-format whole-file|search-replace`; the CLI offers exactly on
 
 Caveats when comparing: `search-replace` cannot create new files, so tasks needing new files are not equivalent between arms; it refuses files with mixed line endings and a non-unique `old`, which counts as an edit failure to be tallied by format. Each format now has a tool-specific system prompt version, recorded with its hash in the run manifest; keep the shared instructions identical and compare only the necessary tool guidance. No pilot or scored run exists for either variant.
 
+## Repo map (ablation factor)
+
+`--repo-map` offers `python_repo_map` (static `ast` symbol names and line numbers; see README). Status: implemented and unit-tested; **not benchmarked**. Limits that affect interpretation: Python only; caps of 200 read attempts / 6,000 characters mean large repositories get a truncated, path-ordered prefix rather than a relevance-ranked map; no ranking, signatures or call graph. The tool changes the tool-schema hash in the run manifest but not the system prompt, so the factor is "tool offered", not "model told to use it". Count map calls, truncated outputs and skipped files per run, and hold the edit format fixed when comparing against the baseline. No pilot or scored run exists; evaluation fixtures and the runner are owned separately.
+
 ## Ablation method
 
 1. Freeze the baseline configuration and task list.
