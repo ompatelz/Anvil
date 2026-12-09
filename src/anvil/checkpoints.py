@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
+from .unified_diff import apply_unified_diff
+
 
 CheckpointStatus = Literal["pending", "approved", "applied", "rejected", "stale", "undone"]
 _MAX_FILE_BYTES = 256_000
@@ -53,7 +55,7 @@ class CheckpointStore:
             raise CheckpointError("proposed content must be text")
         target = self._target(path, allow_missing=True)
         base_exists = target.exists()
-        before = target.read_bytes() if base_exists else b""
+        before = self._read_bounded(target) if base_exists else b""
         return self._stage_bytes(target, base_exists, before, proposed_text, run_id)
 
     def stage_replacement(
@@ -69,16 +71,7 @@ class CheckpointStore:
             raise CheckpointError("old and new must be text")
         if not old:
             raise CheckpointError("old text must not be empty")
-        target = self._target(path)  # existing regular file only
-        before = target.read_bytes()
-        text = self._decode_bounded(before)
-        crlf_count = before.count(b"\r\n")
-        lf_count = before.count(b"\n") - crlf_count
-        if before.count(b"\r") != crlf_count or (crlf_count and lf_count):
-            raise CheckpointError(
-                "search/replace needs a file with consistent LF or CRLF line endings"
-            )
-        text = text.replace("\r\n", "\n")
+        target, before, text = self._read_lf_text(path)
         old = old.replace("\r\n", "\n").replace("\r", "\n")
         new = new.replace("\r\n", "\n").replace("\r", "\n")
         if old == new:
@@ -92,6 +85,31 @@ class CheckpointStore:
             )
         proposed = text[:first] + new + text[first + len(old) :]
         return self._stage_bytes(target, True, before, proposed, run_id)
+
+    def stage_unified_diff(
+        self, path: str, diff: str, *, run_id: str | None = None
+    ) -> Checkpoint:
+        """Stage a strict bounded unified diff (parsed as data) against an existing file."""
+        if not isinstance(diff, str):
+            raise CheckpointError("diff must be text")
+        target, before, text = self._read_lf_text(path)
+        try:
+            proposed = apply_unified_diff(text, diff)
+        except ValueError as exc:  # messages never contain diff or file text
+            raise CheckpointError(f"invalid diff: {exc}") from None
+        return self._stage_bytes(target, True, before, proposed, run_id)
+
+    def _read_lf_text(self, path: str) -> tuple[Path, bytes, str]:
+        target = self._target(path)  # existing regular file only
+        before = self._read_bounded(target)
+        text = self._decode_bounded(before)
+        crlf_count = before.count(b"\r\n")
+        lf_count = before.count(b"\n") - crlf_count
+        if before.count(b"\r") != crlf_count or (crlf_count and lf_count):
+            raise CheckpointError(
+                "this edit format needs a file with consistent LF or CRLF line endings"
+            )
+        return target, before, text.replace("\r\n", "\n")
 
     def _stage_bytes(
         self,
@@ -304,6 +322,15 @@ class CheckpointStore:
         undone = self._with_status(checkpoint, "undone")
         self._save(undone)
         return undone
+
+    @staticmethod
+    def _read_bounded(target: Path) -> bytes:
+        """Read at most the limit plus a one-byte sentinel from the open descriptor."""
+        with target.open("rb") as stream:
+            data = stream.read(_MAX_FILE_BYTES + 1)
+        if len(data) > _MAX_FILE_BYTES:
+            raise CheckpointError("file exceeds the 256 KB checkpoint limit")
+        return data
 
     @staticmethod
     def _decode_bounded(content: bytes) -> str:

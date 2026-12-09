@@ -110,7 +110,7 @@ class EditPromptTests(unittest.TestCase):
         self.assertIn("exactly once", search_prompt)
         self.assertNotEqual(whole_version, search_version)
         with self.assertRaisesRegex(ValueError, "unknown edit format"):
-            edit_prompt_for_format("unified-diff")
+            edit_prompt_for_format("bogus")
 
 
 class StagingTests(SearchReplaceTestCase):
@@ -416,7 +416,7 @@ class CliAndActivityTests(unittest.TestCase):
             "search-replace", parser.parse_args(["--edit-format", "search-replace"]).edit_format
         )
         with self.assertRaises(SystemExit), patch("sys.stderr"):
-            parser.parse_args(["--edit-format", "unified-diff"])
+            parser.parse_args(["--edit-format", "bogus"])
 
     def test_search_replace_activity_pauses_then_applies_after_explicit_yes(self) -> None:
         try:

@@ -13,6 +13,7 @@ from .repomap import build_repo_map, is_link
 
 
 SEARCH_REPLACE_TOOL = "propose_search_replace"
+UNIFIED_DIFF_TOOL = "propose_unified_diff"
 REPO_MAP_TOOL = "python_repo_map"
 _IGNORED_DIRECTORIES = {".anvil", ".git", ".venv", "__pycache__", "node_modules"}
 _SENSITIVE_NAMES = {".netrc", "id_rsa", "id_ed25519"}
@@ -35,6 +36,7 @@ class WorkspaceTools:
         max_output_chars: int = 6_000,
         enable_edit_proposals: bool = False,
         enable_search_replace: bool = False,
+        enable_unified_diff: bool = False,
         enable_repo_map: bool = False,
     ) -> None:
         self.root = root.resolve(strict=True)
@@ -45,10 +47,11 @@ class WorkspaceTools:
         self.max_output_chars = max_output_chars
         self.enable_edit_proposals = enable_edit_proposals
         self.enable_search_replace = enable_search_replace
+        self.enable_unified_diff = enable_unified_diff
         self.enable_repo_map = enable_repo_map
         self.checkpoints = (
             CheckpointStore(self.root)
-            if enable_edit_proposals or enable_search_replace
+            if enable_edit_proposals or enable_search_replace or enable_unified_diff
             else None
         )
 
@@ -132,6 +135,30 @@ class WorkspaceTools:
                     },
                 ),
             )
+        if self.enable_unified_diff:
+            edit_specs += (
+                ToolSpec(
+                    name=UNIFIED_DIFF_TOOL,
+                    description=(
+                        "Stage a strict unified diff for one existing UTF-8 file as a review "
+                        "checkpoint. `diff` contains only hunks: `@@ -a,b +c,d @@` headers followed "
+                        "by lines starting with ' ' (context), '-' (removed) or '+' (added); no "
+                        "file headers. Context and removed lines must match the file exactly at "
+                        "the stated line numbers (no fuzz). Limits: 20 hunks, 2000 diff lines, "
+                        "64 KB. This does not change the workspace. The user must inspect and "
+                        "explicitly approve it."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "diff": {"type": "string"},
+                        },
+                        "required": ["path", "diff"],
+                        "additionalProperties": False,
+                    },
+                ),
+            )
         map_specs: tuple[ToolSpec, ...] = ()
         if self.enable_repo_map:
             map_specs = (
@@ -190,6 +217,22 @@ class WorkspaceTools:
                     raise ValueError("path, old and new must be strings")
                 self._require_no_prior_proposal(run_id)
                 checkpoint = self.checkpoints.stage_replacement(path, old, new, run_id=run_id)
+                return ToolOutcome(self._bound(self._proposal_saved(checkpoint)), True)
+            except (OSError, UnicodeError, ValueError, CheckpointError) as exc:
+                return ToolOutcome(f"{type(exc).__name__}: {exc}", False)
+        if name == UNIFIED_DIFF_TOOL:
+            if self.checkpoints is None or not self.enable_unified_diff:
+                return ToolOutcome("Unified diff proposals are disabled for this run.", False)
+            try:
+                # Error text must never echo the diff (or model-chosen key names).
+                if set(arguments) != {"path", "diff"}:
+                    raise ValueError("arguments must be exactly path and diff")
+                path = arguments["path"]
+                diff = arguments["diff"]
+                if not isinstance(path, str) or not isinstance(diff, str):
+                    raise ValueError("path and diff must be strings")
+                self._require_no_prior_proposal(run_id)
+                checkpoint = self.checkpoints.stage_unified_diff(path, diff, run_id=run_id)
                 return ToolOutcome(self._bound(self._proposal_saved(checkpoint)), True)
             except (OSError, UnicodeError, ValueError, CheckpointError) as exc:
                 return ToolOutcome(f"{type(exc).__name__}: {exc}", False)

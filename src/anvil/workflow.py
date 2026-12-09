@@ -33,7 +33,7 @@ class ActivityState(TypedDict, total=False):
     status: str
 
 
-EDIT_FORMATS = ("whole-file", "search-replace")
+EDIT_FORMATS = ("whole-file", "search-replace", "unified-diff")
 ModelFactory = Callable[[ActivityState], Model]
 
 
@@ -67,6 +67,7 @@ def open_activity_graph(
                 workspace,
                 enable_edit_proposals=edit_format == "whole-file",
                 enable_search_replace=edit_format == "search-replace",
+                enable_unified_diff=edit_format == "unified-diff",
                 enable_repo_map=bool(state.get("repo_map", False)),
             )
             agent = Agent(
