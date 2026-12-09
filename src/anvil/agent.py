@@ -12,7 +12,7 @@ from typing import Literal
 
 from .manifest import build_run_manifest
 from .models import Message, Model, ToolCall
-from .tools import SEARCH_REPLACE_TOOL, WorkspaceTools
+from .tools import SEARCH_REPLACE_TOOL, UNIFIED_DIFF_TOOL, WorkspaceTools
 from .trace import JsonlTrace
 
 
@@ -55,6 +55,17 @@ def edit_prompt_for_format(edit_format: str) -> tuple[str, str]:
             "exactly once, including enough surrounding context to make it unique, and set `new` "
             "to the replacement text. This tool cannot create files.",
             "anvil-edit-search-replace-v1",
+        )
+    if edit_format == "unified-diff":
+        return (
+            _EDIT_PROMPT_COMMON
+            + "Use `propose_unified_diff` to stage a strict unified diff for one existing UTF-8 "
+            "file. Read the file first. `diff` has only hunks: a header `@@ -start,count +start,count @@` "
+            "(1-based line numbers in the current file) followed by lines prefixed with a space "
+            "(context), `-` (removed) or `+` (added). Include no ---/+++ headers. Context and "
+            "removed lines must match the file exactly at the stated lines, and the counts must "
+            "match. Use at most 20 hunks. This tool cannot create files.",
+            "anvil-edit-unified-diff-v1",
         )
     raise ValueError(f"unknown edit format: {edit_format!r}")
 
@@ -370,6 +381,8 @@ class Agent:
             safe_arguments = Agent._redacted_edit_arguments(arguments, ("content",))
         elif call.name == SEARCH_REPLACE_TOOL:
             safe_arguments = Agent._redacted_edit_arguments(arguments, ("old", "new"))
+        elif call.name == UNIFIED_DIFF_TOOL:
+            safe_arguments = Agent._redacted_edit_arguments(arguments, ("diff",))
         else:
             safe_arguments = arguments
         return {"call_id": call.call_id, "name": call.name, "arguments": safe_arguments}

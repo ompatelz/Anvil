@@ -53,7 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="whole-file",
         help=(
             "edit tool offered to the model (used with --model): 'whole-file' = propose_file_edit "
-            "(default); 'search-replace' = propose_search_replace (existing files only). "
+            "(default); 'search-replace' = propose_search_replace (existing files only); "
+            "'unified-diff' = propose_unified_diff (strict bounded hunks, existing files only). "
             "Exactly one is offered. Either only stages a checkpoint for human approval."
         ),
     )
