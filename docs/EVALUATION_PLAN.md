@@ -87,6 +87,23 @@ Public coding benchmarks may overlap with model training data. State this limita
 - Analysis script/notebook, exact reproduction commands, and generated tables/plots.
 - A deviation log covering exclusions, retries, crashes, provider outages, and incomplete campaigns.
 
+## Paired model pilot
+
+Call `await run_paired_pilot(model_factory, output_dir)` from
+`anvil.paired_pilot` with a factory that returns a fresh Anvil model adapter
+using one fixed configuration. The runner compares whole-file and
+search/replace proposals on the same six synthetic tasks with alternating
+arm order. It scores proposed bytes with AST equality and leaves proposals
+unapplied. Use a new output directory. It receives one trace per attempt and
+a JSON report containing the task fixture hash and per-format counts.
+
+Pass `prices=Path(...)` to include flat-rate estimates. The runner saves the
+rate table with the report, includes failed attempts in cost totals, and
+leaves cost per resolution unavailable if any cost is missing or the arm
+resolves zero tasks. A hosted adapter makes billable calls within its own
+configured limits. This synthetic pilot is an initial comparison on six
+known tasks with an exact structural scorer.
+
 ## Offline workflow pilot (implemented, pilot version 1)
 
 `src/anvil/pilot.py`, tested by `tests/test_pilot.py`. **This is an offline workflow pilot, not a model benchmark and not a capability result.** No model, provider, network, shell, or generated-code execution is involved.
