@@ -54,12 +54,54 @@ class CheckpointStore:
         target = self._target(path, allow_missing=True)
         base_exists = target.exists()
         before = target.read_bytes() if base_exists else b""
-        if len(before) > _MAX_FILE_BYTES:
-            raise CheckpointError("file exceeds the 256 KB checkpoint limit")
-        try:
-            before.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise CheckpointError("only UTF-8 text files can be edited") from exc
+        return self._stage_bytes(target, base_exists, before, proposed_text, run_id)
+
+    def stage_replacement(
+        self, path: str, old: str, new: str, *, run_id: str | None = None
+    ) -> Checkpoint:
+        """Stage one exact, unique text replacement in an existing file.
+
+        The file is read once; the same bytes become the checkpoint's base, so the
+        stored base hash matches the content the replacement was computed from.
+        Error messages never echo ``old`` or ``new``.
+        """
+        if not isinstance(old, str) or not isinstance(new, str):
+            raise CheckpointError("old and new must be text")
+        if not old:
+            raise CheckpointError("old text must not be empty")
+        target = self._target(path)  # existing regular file only
+        before = target.read_bytes()
+        text = self._decode_bounded(before)
+        crlf_count = before.count(b"\r\n")
+        lf_count = before.count(b"\n") - crlf_count
+        if before.count(b"\r") != crlf_count or (crlf_count and lf_count):
+            raise CheckpointError(
+                "search/replace needs a file with consistent LF or CRLF line endings"
+            )
+        text = text.replace("\r\n", "\n")
+        old = old.replace("\r\n", "\n").replace("\r", "\n")
+        new = new.replace("\r\n", "\n").replace("\r", "\n")
+        if old == new:
+            raise CheckpointError("replacement is a no-op: old and new text are identical")
+        first = text.find(old)
+        if first < 0:
+            raise CheckpointError("old text was not found in the file")
+        if text.find(old, first + 1) >= 0:  # also catches overlapping occurrences
+            raise CheckpointError(
+                "old text occurs more than once; include more surrounding context to make it unique"
+            )
+        proposed = text[:first] + new + text[first + len(old) :]
+        return self._stage_bytes(target, True, before, proposed, run_id)
+
+    def _stage_bytes(
+        self,
+        target: Path,
+        base_exists: bool,
+        before: bytes,
+        proposed_text: str,
+        run_id: str | None,
+    ) -> Checkpoint:
+        self._decode_bounded(before)
         normalized_proposal = proposed_text.replace("\r\n", "\n").replace("\r", "\n")
         crlf_count = before.count(b"\r\n")
         lf_count = before.count(b"\n") - crlf_count
@@ -262,6 +304,15 @@ class CheckpointStore:
         undone = self._with_status(checkpoint, "undone")
         self._save(undone)
         return undone
+
+    @staticmethod
+    def _decode_bounded(content: bytes) -> str:
+        if len(content) > _MAX_FILE_BYTES:
+            raise CheckpointError("file exceeds the 256 KB checkpoint limit")
+        try:
+            return content.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CheckpointError("only UTF-8 text files can be edited") from exc
 
     def _target(self, raw_path: str, *, allow_missing: bool = False) -> Path:
         if not isinstance(raw_path, str) or not raw_path.strip():

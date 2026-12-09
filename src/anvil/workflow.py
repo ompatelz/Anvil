@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypedDict
 
-from .agent import Agent
+from .agent import Agent, edit_prompt_for_format
 from .checkpoints import CheckpointStore
 from .models import Model
 from .tools import WorkspaceTools
@@ -22,6 +22,7 @@ class ActivityState(TypedDict, total=False):
     trace_path: str
     max_turns: int
     model_timeout_seconds: float
+    edit_format: str
     agent_status: str
     final_message: str
     turns: int
@@ -30,6 +31,7 @@ class ActivityState(TypedDict, total=False):
     status: str
 
 
+EDIT_FORMATS = ("whole-file", "search-replace")
 ModelFactory = Callable[[ActivityState], Model]
 
 
@@ -55,13 +57,23 @@ def open_activity_graph(
 
         def run_agent(state: ActivityState) -> dict[str, object]:
             workspace = Path(state["workspace"]).resolve(strict=True)
-            tools = WorkspaceTools(workspace, enable_edit_proposals=True)
+            edit_format = state.get("edit_format", "whole-file")
+            if edit_format not in EDIT_FORMATS:
+                raise ValueError(f"unknown edit format: {edit_format!r}")
+            system_prompt, prompt_version = edit_prompt_for_format(edit_format)
+            tools = WorkspaceTools(
+                workspace,
+                enable_edit_proposals=edit_format == "whole-file",
+                enable_search_replace=edit_format == "search-replace",
+            )
             agent = Agent(
                 model=model_factory(state),
                 tools=tools,
                 trace=JsonlTrace(Path(state["trace_path"])),
                 max_turns=state.get("max_turns", 8),
                 model_timeout_seconds=state.get("model_timeout_seconds", 120.0),
+                system_prompt=system_prompt,
+                prompt_version=prompt_version,
             )
             result = asyncio.run(
                 agent.run(state["task"], run_id=state["activity_id"])
