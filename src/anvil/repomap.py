@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import itertools
 import os
 import stat
 from pathlib import Path
@@ -61,21 +62,30 @@ def _read_limited(path: Path, limit: int) -> bytes:
         return stream.read(limit + 1)
 
 
+def _list_dir(path: Path, allowance: int) -> list[os.DirEntry] | None:
+    """Sorted entries, reading at most allowance+1 from the OS; None if the directory is larger."""
+    with os.scandir(path) as it:
+        entries = list(itertools.islice(it, allowance + 1))
+    if len(entries) > allowance:
+        return None  # OS order is arbitrary, so never choose a subset of an oversized directory
+    return sorted(entries, key=lambda e: _sort_key(e.name))
+
+
 def _collect(start: Path, skip_dir, skip_file, notes: list[str]) -> list[Path]:
     found: list[Path] = []
     scanned = 0
     stack = [start]
     while stack:
         try:
-            entries = sorted(os.scandir(stack.pop()), key=lambda e: _sort_key(e.name))
+            entries = _list_dir(stack.pop(), MAX_SCANNED_ENTRIES - scanned)
         except OSError:
             continue
+        if entries is None:
+            notes.append(f"Scan stopped at the {MAX_SCANNED_ENTRIES}-entry limit.")
+            return found
+        scanned += len(entries)
         subdirs: list[Path] = []
         for entry in entries:
-            scanned += 1
-            if scanned > MAX_SCANNED_ENTRIES:
-                notes.append(f"Scan stopped at the {MAX_SCANNED_ENTRIES}-entry limit.")
-                return found
             path = Path(entry.path)
             if is_link(path):
                 continue

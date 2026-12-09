@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import os
 import subprocess
 import sys
@@ -122,6 +123,25 @@ class RepoMapTest(unittest.TestCase):
         with mock.patch.object(repomap, "MAX_SCANNED_ENTRIES", 10):
             out = self.run_map().output
         self.assertIn("10-entry limit", out)
+
+    def test_enumeration_is_bounded_and_never_a_subset(self) -> None:
+        for i in range(10):
+            (self.root / f"z{i}.txt").write_text("", encoding="utf-8")
+        seen = []
+        real = itertools.islice
+
+        def spy(iterable, n):
+            seen.append(n)
+            return real(iterable, n)
+
+        with mock.patch.object(repomap.itertools, "islice", spy):
+            self.assertIsNone(repomap._list_dir(self.root, 4))
+            self.assertEqual(len(repomap._list_dir(self.root, 100)), 12)
+        self.assertEqual(seen, [5, 101])  # allowance + one sentinel, never the whole directory
+        with mock.patch.object(repomap, "MAX_SCANNED_ENTRIES", 6):
+            out = self.run_map().output
+        self.assertIn("6-entry limit", out)
+        self.assertNotIn("a.py", out)  # oversized root: nothing selected from it
 
     def test_failed_parses_count_toward_read_limit(self) -> None:
         for i in range(8):

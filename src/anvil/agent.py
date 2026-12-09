@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
+from .history import window_history
 from .manifest import build_run_manifest
 from .models import Message, Model, ToolCall
 from .tools import SEARCH_REPLACE_TOOL, WorkspaceTools
@@ -82,6 +83,7 @@ class Agent:
         max_tool_calls: int = 16,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
         prompt_version: str = PROMPT_VERSION,
+        history_window_turns: int | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be positive")
@@ -91,6 +93,8 @@ class Agent:
             raise ValueError("model_timeout_seconds must be positive")
         if max_tool_calls < 1:
             raise ValueError("max_tool_calls must be positive")
+        if history_window_turns is not None and history_window_turns < 1:
+            raise ValueError("history_window_turns must be positive")
         self.model = model
         self.tools = tools
         self.trace = trace
@@ -100,6 +104,7 @@ class Agent:
         self.max_tool_calls = max_tool_calls
         self.system_prompt = system_prompt
         self.prompt_version = prompt_version
+        self.history_window_turns = history_window_turns
 
     async def run(self, task: str, *, run_id: str | None = None) -> RunResult:
         if not task.strip():
@@ -146,21 +151,26 @@ class Agent:
         total_tool_calls = 0
 
         for turn in range(1, self.max_turns + 1):
+            request_messages, request_extra = messages, {}
+            if self.history_window_turns is not None:
+                request_messages, omitted = window_history(messages, self.history_window_turns)
+                request_extra = {"history_window": omitted}
             self.trace.emit(
                 run_id=run_id,
                 event_type="model_request",
                 model=self.model.model_name,
                 data={
                     "turn": turn,
-                    "messages": [self._message_data(message) for message in messages],
+                    "messages": [self._message_data(message) for message in request_messages],
                     "tools": [spec.name for spec in self.tools.specs],
+                    **request_extra,
                 },
             )
             metrics["model_calls"] = int(metrics["model_calls"]) + 1
             model_started = time.perf_counter()
             try:
                 response = await asyncio.wait_for(
-                    self.model.complete(messages, self.tools.specs),
+                    self.model.complete(request_messages, self.tools.specs),
                     timeout=self.model_timeout_seconds,
                 )
             except TimeoutError:
@@ -309,6 +319,11 @@ class Agent:
             prompt_version=self.prompt_version,
             system_prompt=self.system_prompt,
             tool_specs=self.tools.specs,
+            history=(
+                {"strategy": "none"}
+                if self.history_window_turns is None
+                else {"strategy": "last_turns", "keep_turns": self.history_window_turns}
+            ),
             limits={
                 "max_turns": self.max_turns,
                 "max_tool_calls": self.max_tool_calls,
@@ -366,28 +381,19 @@ class Agent:
         if call is None:
             return None
         arguments = call.arguments
-        if call.name == "propose_file_edit" and isinstance(arguments.get("content"), str):
-            content = arguments["content"]
-            content_bytes = content.encode("utf-8", errors="replace")
-            safe_arguments = {
-                "path": arguments.get("path"),
-                "content_bytes": len(content_bytes),
-                "content_sha256": hashlib.sha256(content_bytes).hexdigest(),
-                "content_redacted": True,
-            }
+        if call.name == "propose_file_edit":
+            safe_arguments = Agent._redacted_edit_arguments(arguments, ("content",))
         elif call.name == SEARCH_REPLACE_TOOL:
-            safe_arguments = Agent._redacted_search_replace_arguments(arguments)
+            safe_arguments = Agent._redacted_edit_arguments(arguments, ("old", "new"))
         else:
             safe_arguments = arguments
         return {"call_id": call.call_id, "name": call.name, "arguments": safe_arguments}
 
     @staticmethod
-    def _redacted_search_replace_arguments(arguments: object) -> dict[str, object]:
-        """Describe propose_search_replace arguments without any raw file text.
-
-        Every value, including malformed or unexpected ones, is reduced to a type name,
-        length or hash; unexpected keys are only counted (key names are model-chosen).
-        """
+    def _redacted_edit_arguments(
+        arguments: object, content_fields: tuple[str, ...]
+    ) -> dict[str, object]:
+        """Retain the path and safe metadata about proposed edit text."""
         if not isinstance(arguments, dict):
             return {"arguments_type": type(arguments).__name__, "content_redacted": True}
         safe: dict[str, object] = {}
@@ -396,7 +402,7 @@ class Agent:
             safe["path"] = path[:500]
         else:
             safe["path_type"] = type(path).__name__
-        for key in ("old", "new"):
+        for key in content_fields:
             value = arguments.get(key)
             if isinstance(value, str):
                 encoded = value.encode("utf-8", errors="replace")
@@ -404,7 +410,7 @@ class Agent:
                 safe[f"{key}_sha256"] = hashlib.sha256(encoded).hexdigest()
             else:
                 safe[f"{key}_type"] = type(value).__name__
-        safe["unexpected_argument_count"] = len(set(arguments) - {"path", "old", "new"})
+        safe["unexpected_argument_count"] = len(set(arguments) - {"path", *content_fields})
         safe["content_redacted"] = True
         return safe
 

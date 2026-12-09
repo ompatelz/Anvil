@@ -19,6 +19,13 @@ from .tools import WorkspaceTools
 from .trace import JsonlTrace
 from .workflow import EDIT_FORMATS, open_activity_graph
 
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="anvil",
@@ -63,6 +70,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "offer the python_repo_map tool (bounded static symbol names and line numbers of "
             "Python files; off by default, tool schema unchanged when off)"
+        ),
+    )
+    parser.add_argument(
+        "--history-window",
+        type=_positive_int,
+        metavar="N",
+        help=(
+            "opt-in truncation: send only the system prompt, the task and the last N complete "
+            "turns (default: full history). Omitted turns are recorded in the trace"
         ),
     )
     parser.add_argument("--max-turns", type=int, default=8, help="maximum model calls per run")
@@ -120,6 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         trace=JsonlTrace(args.trace),
         max_turns=args.max_turns,
         model_timeout_seconds=args.model_timeout,
+        history_window_turns=args.history_window,
     )
     result = asyncio.run(agent.run(task))
     print(result.final_message)
@@ -155,6 +172,11 @@ def _run_model_activity(args: argparse.Namespace, task: str, model: Model) -> in
                     "model_timeout_seconds": args.model_timeout,
                     "edit_format": args.edit_format,
                     "repo_map": args.repo_map,
+                    **(
+                        {"history_window_turns": args.history_window}
+                        if args.history_window is not None
+                        else {}
+                    ),
                 },
                 {"configurable": {"thread_id": activity_id}},
                 durability="sync",

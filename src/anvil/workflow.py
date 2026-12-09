@@ -24,6 +24,7 @@ class ActivityState(TypedDict, total=False):
     model_timeout_seconds: float
     edit_format: str
     repo_map: bool
+    history_window_turns: int
     agent_status: str
     final_message: str
     turns: int
@@ -76,6 +77,7 @@ def open_activity_graph(
                 model_timeout_seconds=state.get("model_timeout_seconds", 120.0),
                 system_prompt=system_prompt,
                 prompt_version=prompt_version,
+                history_window_turns=state.get("history_window_turns"),
             )
             result = asyncio.run(
                 agent.run(state["task"], run_id=state["activity_id"])
