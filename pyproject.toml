@@ -19,6 +19,7 @@ test = [
 ]
 openai = ["langchain-openai>=1.0,<2.0"]
 anthropic = ["langchain-anthropic>=1.9,<2.0"]
+openrouter = ["langchain-openrouter>=0.3,<0.4"]
 workflow = ["langgraph>=1.0,<2.0", "langgraph-checkpoint-sqlite>=2.0,<4.0"]
 
 [project.scripts]

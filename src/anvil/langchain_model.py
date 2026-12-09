@@ -61,7 +61,12 @@ class LangChainModel:
         content = self._text_content(getattr(response, "content", ""))
         calls = self._tool_calls(getattr(response, "tool_calls", ()))
         usage = self._usage(getattr(response, "usage_metadata", None))
-        return ModelResponse(content=content, tool_calls=calls, usage=usage)
+        # Keep the provider's structured reasoning alongside its tool calls for replay.
+        # Agent traces serialize normalized fields explicitly and omit this object.
+        return ModelResponse(
+            content=content, tool_calls=calls, usage=usage,
+            provider_message=response if self.provider == "openrouter" else None,
+        )
 
     @staticmethod
     def _convert_message(message, ai_message, human_message, system_message, tool_message):
@@ -78,6 +83,8 @@ class LangChainModel:
                 name=message.name or "tool",
             )
         if message.role == "assistant":
+            if isinstance(message.provider_message, ai_message):
+                return message.provider_message
             calls = message.tool_calls or (
                 (message.tool_call,) if message.tool_call is not None else ()
             )
