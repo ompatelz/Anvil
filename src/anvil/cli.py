@@ -27,12 +27,30 @@ from .tools import WorkspaceTools
 from .trace import JsonlTrace
 from .workflow import EDIT_FORMATS, open_activity_graph
 
-PROVIDERS = ("openai", "anthropic")
+PROVIDERS = ("openai", "anthropic", "openrouter")
 ANTHROPIC_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
 def _build_hosted_model(args: argparse.Namespace) -> LangChainModel:
     """Build the provider-specific LangChain chat model. Keys come only from the environment."""
+    if args.provider == "openrouter":
+        try:
+            from langchain_openrouter import ChatOpenRouter
+        except ImportError as exc:
+            raise SystemExit(
+                'Install Anvil with `pip install -e ".[openrouter,workflow]"` for --provider openrouter.'
+            ) from exc
+        return LangChainModel(
+            ChatOpenRouter(
+                model=args.model,
+                timeout=max(1, math.ceil(args.model_timeout * 1000)),
+                max_retries=0,
+                reasoning={"effort": args.effort} if args.effort else None,
+            ),
+            model_name=f"openrouter/{args.model}",
+            provider="openrouter",
+            requested_effort=args.effort,
+        )
     if args.provider == "anthropic":
         try:
             from langchain_anthropic import ChatAnthropic
@@ -50,7 +68,7 @@ def _build_hosted_model(args: argparse.Namespace) -> LangChainModel:
             requested_effort=effort,
         )
     if args.effort:
-        raise SystemExit("--effort is only supported with --provider anthropic.")
+        raise SystemExit("--effort is only supported with Anthropic and OpenRouter.")
     try:
         from langchain_openai import ChatOpenAI
     except ImportError as exc:
@@ -90,21 +108,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         help=(
-            "optional OpenAI model identifier; requires openai and workflow extras and may incur API costs"
+            "hosted model identifier; requires its provider extra and workflow and may incur API costs"
         ),
     )
     parser.add_argument(
         "--provider",
         choices=PROVIDERS,
         default="openai",
-        help="hosted model provider for --model (default: openai); anthropic needs the [anthropic] extra",
+        help="hosted model provider for --model (default: openai)",
     )
     parser.add_argument(
         "--effort",
         choices=ANTHROPIC_EFFORTS,
         help=(
-            "Anthropic only: requested output_config.effort. Defaults to 'medium', which is "
-            "explicit for Claude Sonnet 5.5 (its API default is 'high')"
+            "requested reasoning effort for Anthropic or OpenRouter. Anthropic defaults "
+            "to medium. OpenRouter uses the model default unless specified"
         ),
     )
     parser.add_argument(

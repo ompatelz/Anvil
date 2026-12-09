@@ -101,6 +101,13 @@ directory. This makes billable API calls.
 anvil pilot --provider anthropic --model claude-sonnet-5-5 --effort medium --out .anvil/pilots/sonnet-edit-formats
 ```
 
+For the DeepSeek snapshot via OpenRouter, install `.[openrouter,workflow]`,
+set `OPENROUTER_API_KEY` in the terminal environment and run:
+
+```powershell
+anvil pilot --provider openrouter --model deepseek/deepseek-v4.1-flash-1017 --out .anvil/pilots/deepseek-edit-formats
+```
+
 Call `await run_paired_pilot(model_factory, output_dir)` from
 `anvil.paired_pilot` with a factory that returns a fresh Anvil model adapter
 using one fixed configuration. The runner compares whole-file and

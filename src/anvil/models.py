@@ -34,6 +34,7 @@ class Message:
     tool_call_id: str | None = None
     tool_call: ToolCall | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    provider_message: object | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class ModelResponse:
     tool_call: ToolCall | None = None
     tool_calls: tuple[ToolCall, ...] = ()
     usage: dict[str, int] | None = None
+    provider_message: object | None = field(default=None, repr=False, compare=False)
 
     @property
     def requested_tool_calls(self) -> tuple[ToolCall, ...]:

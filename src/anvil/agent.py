@@ -257,6 +257,7 @@ class Agent:
                     content=response.content,
                     tool_call=calls[0] if len(calls) == 1 else None,
                     tool_calls=calls,
+                    provider_message=response.provider_message,
                 )
             )
             for call in calls:

@@ -25,6 +25,7 @@ TRACKED_DEPENDENCIES = (
     "langchain-core",
     "langchain-openai",
     "langchain-anthropic",
+    "langchain-openrouter",
     "langgraph",
     "langgraph-checkpoint-sqlite",
 )
