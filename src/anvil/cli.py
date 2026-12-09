@@ -57,6 +57,14 @@ def build_parser() -> argparse.ArgumentParser:
             "Exactly one is offered. Either only stages a checkpoint for human approval."
         ),
     )
+    parser.add_argument(
+        "--repo-map",
+        action="store_true",
+        help=(
+            "offer the python_repo_map tool (bounded static symbol names and line numbers of "
+            "Python files; off by default, tool schema unchanged when off)"
+        ),
+    )
     parser.add_argument("--max-turns", type=int, default=8, help="maximum model calls per run")
     parser.add_argument(
         "--model-timeout",
@@ -105,7 +113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         task = "List the workspace and inspect README.md."
-    tools = WorkspaceTools(args.workspace, enable_edit_proposals=bool(args.model))
+    tools = WorkspaceTools(args.workspace, enable_edit_proposals=bool(args.model), enable_repo_map=args.repo_map)
     agent = Agent(
         model=model,
         tools=tools,
@@ -146,6 +154,7 @@ def _run_model_activity(args: argparse.Namespace, task: str, model: Model) -> in
                     "max_turns": args.max_turns,
                     "model_timeout_seconds": args.model_timeout,
                     "edit_format": args.edit_format,
+                    "repo_map": args.repo_map,
                 },
                 {"configurable": {"thread_id": activity_id}},
                 durability="sync",

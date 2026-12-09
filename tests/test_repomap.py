@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from anvil.cli import build_parser
+from anvil.manifest import tool_schema_fingerprint
+from anvil.tools import REPO_MAP_TOOL, WorkspaceTools
+
+# Same read-only fingerprint measured on the base commit; the flag must not change it when off.
+BASE_READ_ONLY_FINGERPRINT = "b09e69ada71e50fcd812e098bbc870863fd3389ff8ed32c9883a382a77cbc558"
+
+SOURCE = '''"""DOC_MARKER"""
+SECRET_LITERAL = "LITERAL_MARKER"
+
+class Alpha:
+    """DOC_MARKER"""
+    def method(self, x="DEFAULT_MARKER"):
+        return "BODY_MARKER"
+
+async def beta():
+    def inner(): pass
+
+if True:
+    def gamma(): pass
+'''
+
+
+class RepoMapTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "b.py").write_text(SOURCE, encoding="utf-8")
+        (self.root / "a.py").write_text("def first(): pass\n", encoding="utf-8")
+        self.tools = WorkspaceTools(self.root, enable_repo_map=True)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def run_map(self, **arguments: object):
+        return self.tools.execute(REPO_MAP_TOOL, arguments)
+
+    def test_disabled_by_default_and_schema_unchanged(self) -> None:
+        off = WorkspaceTools(self.root)
+        self.assertEqual(tool_schema_fingerprint(off.specs), BASE_READ_ONLY_FINGERPRINT)
+        self.assertNotIn(REPO_MAP_TOOL, [s.name for s in off.specs])
+        self.assertFalse(off.execute(REPO_MAP_TOOL, {}).ok)
+        self.assertIn(REPO_MAP_TOOL, [s.name for s in self.tools.specs])
+        self.assertFalse(build_parser().parse_args([]).repo_map)
+        self.assertTrue(build_parser().parse_args(["--repo-map"]).repo_map)
+
+    def test_names_and_locations_only_in_sorted_order(self) -> None:
+        outcome = self.run_map()
+        self.assertTrue(outcome.ok)
+        self.assertEqual(
+            outcome.output.splitlines(),
+            [
+                "a.py", "  def first L1",
+                "b.py", "  class Alpha L4", "    def method L6",
+                "  def beta L9", "  def gamma L13",
+            ],
+        )
+        self.assertEqual(outcome.output, self.run_map().output)
+        for marker in ("MARKER", "SECRET_LITERAL", "inner"):
+            self.assertNotIn(marker, outcome.output)
+
+    def test_sensitive_ignored_and_bad_inputs(self) -> None:
+        (self.root / "secrets.py").write_text("def leak(): pass\n", encoding="utf-8")
+        (self.root / ".env.py").write_text("def leak2(): pass\n", encoding="utf-8")
+        (self.root / "node_modules").mkdir()
+        (self.root / "node_modules" / "m.py").write_text("def dep(): pass\n", encoding="utf-8")
+        (self.root / "broken.py").write_text("def (:\n", encoding="utf-8")
+        (self.root / "bin.py").write_bytes(b"\xff\xfe\x00")
+        out = self.run_map().output
+        for hidden in ("leak", "dep", "secrets.py", "node_modules"):
+            self.assertNotIn(hidden, out)
+        self.assertIn("2 file(s) skipped", out)
+        self.assertFalse(self.run_map(path="..").ok)
+        self.assertFalse(self.run_map(path="secrets.py").ok)
+        self.assertFalse(self.run_map(path="a.py", extra=1).ok)
+        self.assertFalse(self.run_map(path="README.txt").ok)
+
+    def test_limits(self) -> None:
+        for i in range(210):
+            (self.root / f"m{i:03}.py").write_text("def f(): pass\n", encoding="utf-8")
+        big = WorkspaceTools(self.root, enable_repo_map=True, max_output_chars=10_000_000)
+        out = big.execute(REPO_MAP_TOOL, {}).output
+        self.assertIn("200-file limit", out)
+        self.assertEqual(sum(1 for l in out.splitlines() if l.endswith(".py")), 200)
+        small = WorkspaceTools(self.root, enable_repo_map=True, max_output_chars=50)
+        self.assertLessEqual(len(small.execute(REPO_MAP_TOOL, {}).output), 50 + 30)
+        (self.root / "huge.py").write_text("x = 1\n" * 50_000, encoding="utf-8")
+        self.assertNotIn("huge.py", self.run_map(path="huge.py").output)
+
+    def test_links_rejected(self) -> None:
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        (Path(outside.name) / "x.py").write_text("def escaped(): pass\n", encoding="utf-8")
+        link = self.root / "lnk"
+        try:
+            if os.name == "nt":
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(link), outside.name],
+                               check=True, capture_output=True)
+            else:
+                link.symlink_to(outside.name, target_is_directory=True)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("cannot create link on this machine")
+        self.assertNotIn("escaped", self.run_map().output)
+        self.assertFalse(self.run_map(path="lnk").ok)
+        self.assertFalse(self.run_map(path="lnk/x.py").ok)
+
+
+if __name__ == "__main__":
+    unittest.main()

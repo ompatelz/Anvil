@@ -9,9 +9,11 @@ from typing import Mapping
 
 from .checkpoints import Checkpoint, CheckpointError, CheckpointStore
 from .models import ToolSpec
+from .repomap import build_repo_map, is_link
 
 
 SEARCH_REPLACE_TOOL = "propose_search_replace"
+REPO_MAP_TOOL = "python_repo_map"
 _IGNORED_DIRECTORIES = {".anvil", ".git", ".venv", "__pycache__", "node_modules"}
 _SENSITIVE_NAMES = {".netrc", "id_rsa", "id_ed25519"}
 _SENSITIVE_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".keystore"}
@@ -33,6 +35,7 @@ class WorkspaceTools:
         max_output_chars: int = 6_000,
         enable_edit_proposals: bool = False,
         enable_search_replace: bool = False,
+        enable_repo_map: bool = False,
     ) -> None:
         self.root = root.resolve(strict=True)
         if not self.root.is_dir():
@@ -42,6 +45,7 @@ class WorkspaceTools:
         self.max_output_chars = max_output_chars
         self.enable_edit_proposals = enable_edit_proposals
         self.enable_search_replace = enable_search_replace
+        self.enable_repo_map = enable_repo_map
         self.checkpoints = (
             CheckpointStore(self.root)
             if enable_edit_proposals or enable_search_replace
@@ -128,7 +132,24 @@ class WorkspaceTools:
                     },
                 ),
             )
-        return base_specs + edit_specs
+        map_specs: tuple[ToolSpec, ...] = ()
+        if self.enable_repo_map:
+            map_specs = (
+                ToolSpec(
+                    name=REPO_MAP_TOOL,
+                    description=(
+                        "List class, function and method names with line numbers for Python files "
+                        "beneath the workspace (parsed statically; no bodies, literals or docstrings). "
+                        "Bounded to 200 files; use it to choose files to read."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {"path": {"type": "string"}},
+                        "additionalProperties": False,
+                    },
+                ),
+            )
+        return base_specs + edit_specs + map_specs
 
     def execute(
         self,
@@ -171,10 +192,13 @@ class WorkspaceTools:
                 return ToolOutcome(self._bound(self._proposal_saved(checkpoint)), True)
             except (OSError, UnicodeError, ValueError, CheckpointError) as exc:
                 return ToolOutcome(f"{type(exc).__name__}: {exc}", False)
+        if name == REPO_MAP_TOOL and not self.enable_repo_map:
+            return ToolOutcome("Repository map is disabled for this run.", False)
         handlers = {
             "list_dir": self._list_dir,
             "read_file": self._read_file,
             "grep": self._grep,
+            REPO_MAP_TOOL: self._repo_map,
         }
         handler = handlers.get(name)
         if handler is None:
@@ -253,6 +277,24 @@ class WorkspaceTools:
             except UnicodeError:
                 continue  # Binary or non-UTF-8 files are outside this tool's scope.
         return "\n".join(results) if results else "No matches."
+
+    def _repo_map(self, arguments: Mapping[str, object]) -> str:
+        self._check_keys(arguments, {"path"})
+        raw = arguments.get("path", ".")
+        start = self._workspace_path(raw)
+        self._reject_sensitive(start)
+        probe = self.root
+        for part in Path(raw).parts:  # resolve() hides links in the middle of the path
+            probe = probe / part
+            if is_link(probe):
+                raise ValueError("symlinks and junctions are not followed")
+        return build_repo_map(
+            start,
+            self.root,
+            skip_dir=lambda p: p.name in _IGNORED_DIRECTORIES or self._is_sensitive(p),
+            skip_file=self._is_sensitive,
+            max_chars=self.max_output_chars,
+        )
 
     def _walk_files(self, start: Path) -> list[Path]:
         if not start.is_dir():

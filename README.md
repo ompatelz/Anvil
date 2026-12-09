@@ -46,6 +46,14 @@ The model is offered exactly one edit tool, chosen with `--edit-format` (used wi
 
 `propose_search_replace` is implemented and unit-tested but **not benchmarked**: no result says it is more or less reliable or cheaper than whole-file edits. It requires strict arguments (exactly `path`, `old`, `new`, all strings) and rejects, without staging anything: an empty `old`, `old == new`, zero matches, more than one match (overlaps included), sensitive or `.anvil`/`.git` paths, symlinks, absolute or escaping paths, non-UTF-8 files, files over 256 KB, a result over 256 KB, and files with mixed LF/CRLF endings (pure LF or pure CRLF is preserved). It never writes the workspace; review, `resume`/approve, stale-file checks and undo are the same as above. Traces record only the path plus byte length and SHA-256 of `old` and `new`, never their text. The checkpoint itself still stores the full original and proposed file in `.anvil/checkpoints/`.
 
+### Python repository map (opt-in)
+
+`--repo-map` (used with `--model`) adds one read-only tool, `python_repo_map`, taking an optional `path`. It parses `.py` files with `ast` (repository code is never imported or run) and returns `path`, then `class`/`def` names with line numbers, nested for methods. It never returns file bodies, signatures, literals or docstrings. Without the flag the tool list, its schema hash and the system prompt are identical to before.
+
+Limits: 200 files, 256 KB per file, 2 MB total input, 5,000 directory entries scanned, and the normal tool output cap (6,000 characters, with a truncation marker). Files are visited in sorted path order, so output is deterministic. It uses the existing workspace-containment, sensitive-filename and ignored-directory rules, and refuses symlinks and Windows junctions (including in the requested path). Unparseable, non-UTF-8 or oversized files are counted in a skip note, not described. Only top-level, class-member and conditionally defined names appear; functions nested in functions, assignments and imports do not. The sensitive-file filter is filename-based and heuristic; use benign local repositories only.
+
+It is implemented and unit-tested offline but **not benchmarked**: there is no evidence yet that it improves resolve rate or reduces cost.
+
 ### Estimate the API cost of a trace
 
 Run `anvil cost --trace PATH --run-id ID --prices prices.json` with a dated
