@@ -16,7 +16,12 @@ from .checkpoints import CheckpointError, CheckpointStore
 from .cost import run_cost_command
 from .langchain_model import LangChainModel
 from .models import MockModel, Model, ModelResponse, ToolCall
-from .paired_pilot import run_paired_pilot
+from .paired_pilot import (
+    EDIT_FORMAT_CHOICES as PILOT_EDIT_FORMATS,
+    EDIT_FORMATS as PILOT_DEFAULT_FORMATS,
+    EXPERIMENTS as PILOT_EXPERIMENTS,
+    run_paired_pilot,
+)
 from .sandbox import DEFAULT_IMAGE, SandboxError, run_tests
 from .tools import WorkspaceTools
 from .trace import JsonlTrace
@@ -200,7 +205,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _run_paired_pilot_command(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="anvil pilot", description="Compare two edit formats on six synthetic tasks."
+        prog="anvil pilot", description="Run one paired experiment on six synthetic tasks."
     )
     parser.add_argument("--provider", choices=PROVIDERS, default="anthropic")
     parser.add_argument("--model", required=True, help="hosted model identifier (billable)")
@@ -209,7 +214,31 @@ def _run_paired_pilot_command(argv: Sequence[str]) -> int:
     parser.add_argument("--prices", type=Path, help="dated local price table for cost estimates")
     parser.add_argument("--max-turns", type=_positive_int, default=4)
     parser.add_argument("--model-timeout", type=float, default=120.0)
+    parser.add_argument(
+        "--experiment", choices=PILOT_EXPERIMENTS, default="edit-format",
+        help="the single factor compared: edit-format (default), repo-map off/on, or history full/window",
+    )
+    parser.add_argument(
+        "--edit-formats", nargs=2, metavar=("A", "B"), choices=PILOT_EDIT_FORMATS,
+        help="edit-format experiment only: the two formats to compare (default: whole-file search-replace)",
+    )
+    parser.add_argument(
+        "--edit-format", choices=PILOT_EDIT_FORMATS,
+        help="repo-map/history experiments only: the edit format held fixed (default: whole-file)",
+    )
+    parser.add_argument(
+        "--history-window", type=_positive_int,
+        help="history experiment only (required there): keep the last N turns in the windowed arm",
+    )
     args = parser.parse_args(argv)
+    if args.experiment == "edit-format" and args.edit_format:
+        parser.error("--edit-format applies to the repo-map and history experiments; use --edit-formats")
+    if args.experiment != "edit-format" and args.edit_formats:
+        parser.error("--edit-formats applies only to the edit-format experiment")
+    if args.experiment == "history" and args.history_window is None:
+        parser.error("--experiment history requires --history-window")
+    if args.experiment != "history" and args.history_window is not None:
+        parser.error("--history-window applies only to the history experiment")
     if not math.isfinite(args.model_timeout) or args.model_timeout <= 0:
         parser.error("--model-timeout must be finite and positive")
     try:
@@ -218,12 +247,16 @@ def _run_paired_pilot_command(argv: Sequence[str]) -> int:
             args.out,
             max_turns=args.max_turns,
             prices=args.prices,
+            experiment=args.experiment,
+            edit_formats=tuple(args.edit_formats or PILOT_DEFAULT_FORMATS),
+            edit_format=args.edit_format or "whole-file",
+            history_window=args.history_window,
         ))
     except (OSError, ValueError, DecimalException) as exc:
         print(f"pilot error: {exc}", file=sys.stderr)
         return 2
-    for edit_format, counts in report["per_format"].items():
-        print(f"{edit_format}: {counts['resolved']}/{counts['attempted']} resolved")
+    for arm, counts in report["per_arm"].items():
+        print(f"{arm}: {counts['resolved']}/{counts['attempted']} resolved")
     print(f"report: {args.out / 'report.json'}")
     return 0
 
