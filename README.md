@@ -67,6 +67,9 @@ pilot compares model proposals on those tasks and requires a provider key.
 See the [evaluation plan](docs/EVALUATION_PLAN.md#paired-model-pilot) for the
 command, scoring rules, and artifact format.
 
+The [recorded Sonnet 5.5 pilot](docs/evidence/hosted-edit-format/README.md) shows
+per-task outcomes and list-price estimates for both edit formats using Claude Code.
+
 ### Estimate the API cost of a trace
 
 Run `anvil cost --trace PATH --run-id ID --prices prices.json` with a dated

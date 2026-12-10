@@ -1,0 +1,42 @@
+{
+  "anvil_revision": "28989770fa89ee0919ad290b624cdc9503508048",
+  "campaign_list_cost_ceiling_usd": "1.00",
+  "claude_version": "2.1.337 (Claude Code)",
+  "cli_arguments": [
+    "-p",
+    "--restricted",
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--no-session-persistence",
+    "--output-format",
+    "json",
+    "--json-schema",
+    "{\"type\": \"object\", \"properties\": {\"tool\": {\"type\": \"string\", \"description\": \"Anvil tool name, empty when finished\"}, \"arguments_json\": {\"type\": \"string\", \"description\": \"JSON object of tool arguments\"}, \"message\": {\"type\": \"string\", \"description\": \"Final reply, empty during a tool request\"}}, \"required\": [\"tool\", \"arguments_json\", \"message\"], \"additionalProperties\": false}",
+    "--model",
+    "claude-sonnet-5-5",
+    "--effort",
+    "low",
+    "--max-budget-usd",
+    "0.06"
+  ],
+  "planned_run_ids": [
+    "add.whole-file",
+    "add.search-replace",
+    "greet.search-replace",
+    "greet.whole-file",
+    "average.whole-file",
+    "average.search-replace",
+    "join_names.search-replace",
+    "join_names.whole-file",
+    "is_even.whole-file",
+    "is_even.search-replace",
+    "clamp.search-replace",
+    "clamp.whole-file"
+  ],
+  "request_timeout_seconds": 65,
+  "runner_sha256": "2a10eeff5f5fb4ac6aade68a50c36e62ae11a560723c3d673fc163450feaa123",
+  "scoring": "exact Python AST match on an unapplied Anvil checkpoint",
+  "started_utc": "2026-12-10T10:11:53.078620+00:00",
+  "turns_per_attempt": 4
+}
