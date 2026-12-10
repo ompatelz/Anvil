@@ -22,6 +22,8 @@ The signed-in Claude Code CLI reported these estimates with `costBasis=list`. Th
 
 Save `run_hosted_pilot.py` outside the Anvil checkout. Use a clean checkout of the recorded revision, Python 3.14.6, Git, and a signed-in Claude Code CLI with access to the named model. On Windows the runner expects a native `claude.exe` on PATH. Running the pilot again uses hosted requests and consumes the account's usage allowance.
 
+The current runner halts the campaign when a request fails or returns unusable output, cost, or model metadata. An incomplete campaign retains its ledger and leaves an `incomplete.json` marker in place of a cost summary. The [exact runner from the recorded pilot](https://github.com/ompatelz/Anvil/blob/5fb71b472072b661b0ed41f06756be5f105b8f78/docs/evidence/hosted-edit-format/run_hosted_pilot.py) is pinned separately so its hash still matches the published protocol.
+
 ```powershell
 git switch --detach 28989770fa89ee0919ad290b624cdc9503508048
 uv venv --python 3.14.6 .venv-portfolio

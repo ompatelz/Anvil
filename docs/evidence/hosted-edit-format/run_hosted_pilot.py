@@ -8,7 +8,7 @@ import argparse
 import asyncio
 from dataclasses import asdict
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 import hashlib
 import json
 from pathlib import Path
@@ -86,7 +86,7 @@ class ClaudeCodeModel:
         )
         row = {
             "run_id": self.run_id, "turn": self.turn, "status": "transport_error",
-            "list_cost_usd": None, "model_usage": None,
+            "provider_subtype": None, "list_cost_usd": None, "model_usage": None,
         }
         start = time.monotonic()
         try:
@@ -95,43 +95,58 @@ class ClaudeCodeModel:
                 capture_output=True, encoding="utf-8", timeout=TIMEOUT_SECONDS,
             )
             data = json.loads(result.stdout, parse_float=Decimal)
-            row["status"] = data.get("subtype", "unknown")
-            metrics = data.get("modelUsage") or {}
-            row["model_usage"] = {
-                model: {field: usage.get(field) for field in (*COST_FIELDS, "costBasis")}
-                for model, usage in metrics.items()
-            }
-            if data.get("total_cost_usd") is not None:
-                row["list_cost_usd"] = format(Decimal(data["total_cost_usd"]), "f")
-            if result.returncode or data.get("is_error"):
-                error = str(data.get("result", "")).lower()
-                self.ledger.stop = (
-                    "Claude Code usage limit" if "limit" in error or "rate" in error
-                    else "Claude Code request failed"
-                )
+            row["status"] = "invalid_response"
+            row["provider_subtype"] = data["subtype"]
+            if not isinstance(row["provider_subtype"], str):
+                raise ValueError("The provider subtype must be a string")
+            raw_cost = data.get("total_cost_usd")
+            if raw_cost is not None:
+                if type(raw_cost) not in (int, Decimal):
+                    raise ValueError("The list cost must be a JSON number")
+                cost = Decimal(raw_cost)
+                if not cost.is_finite() or cost < 0:
+                    raise ValueError("The provider reported an invalid list cost")
+                row["list_cost_usd"] = format(cost, "f")
+            if result.returncode or data.get("is_error") or row["provider_subtype"] != "success":
+                row["status"] = "provider_error"
+                self.ledger.stop = "Claude Code request failed"
                 raise RuntimeError(self.ledger.stop)
+            if row["list_cost_usd"] is None:
+                self.ledger.stop = "Claude Code omitted the list cost needed to enforce the campaign limit"
+                raise RuntimeError(self.ledger.stop)
+            metrics = data.get("modelUsage") or {}
             if set(metrics) != {MODEL}:
                 self.ledger.stop = "Claude Code reported an unexpected model identity"
                 raise RuntimeError(self.ledger.stop)
-            response = data["structured_output"]
             usage = metrics[MODEL]
+            if usage.get("costBasis") != "list":
+                self.ledger.stop = "Claude Code did not report a list-price estimate"
+                raise RuntimeError(self.ledger.stop)
+            if any(type(usage.get(field)) is not int or usage[field] < 0 for field in COST_FIELDS):
+                raise ValueError("Claude Code reported invalid token counts")
+            row["model_usage"] = {
+                MODEL: {field: usage[field] for field in (*COST_FIELDS, "costBasis")}
+            }
+            response = data["structured_output"]
             token_usage = {
-                "input_tokens": sum(usage.get(field, 0) for field in COST_FIELDS if field != "outputTokens"),
-                "output_tokens": usage.get("outputTokens", 0),
+                "input_tokens": sum(usage[field] for field in COST_FIELDS if field != "outputTokens"),
+                "output_tokens": usage["outputTokens"],
             }
             arguments = json.loads(response["arguments_json"])
-            if not isinstance(arguments, dict):
-                raise ValueError("Anvil tool arguments must be a JSON object")
+            if not isinstance(arguments, dict) or any(
+                not isinstance(response[field], str) for field in ("tool", "message")
+            ):
+                raise ValueError("Malformed Anvil tool request or final answer")
+            row["status"] = "success"
             if not response["tool"]:
                 return ModelResponse(content=response["message"], usage=token_usage)
             return ModelResponse(
                 tool_call=ToolCall(f"call-{self.turn}", response["tool"], arguments),
                 usage=token_usage,
             )
-        except (subprocess.TimeoutExpired, OSError, KeyError, ValueError):
-            if row["status"] == "transport_error":
-                self.ledger.stop = "Claude Code did not return a usable result envelope"
-            raise RuntimeError(self.ledger.stop or "Claude Code returned malformed structured output") from None
+        except (subprocess.TimeoutExpired, OSError, KeyError, TypeError, ValueError, DecimalException):
+            self.ledger.stop = "Claude Code did not return a usable result envelope"
+            raise RuntimeError(self.ledger.stop) from None
         finally:
             row["elapsed_seconds"] = round(time.monotonic() - start, 3)
             self.ledger.add(row)
@@ -183,7 +198,9 @@ async def run(output):
             write_json(output / "incomplete.json", {"reason": str(error), "calls": len(ledger.rows)})
             raise SystemExit(str(error)) from None
 
-    if not report["complete"] or [item["run_id"] for item in report["attempts"]] != planned:
+    if not report.get("complete", True) or [
+        item["run_id"] for item in report["attempts"]
+    ] != planned:
         raise SystemExit("The completed report does not match the fixed plan.")
     costs = {}
     for arm in arms:
