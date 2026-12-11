@@ -115,6 +115,11 @@ search/replace proposals on the same six synthetic tasks with alternating
 arm order. It scores proposed bytes with AST equality and leaves proposals
 unapplied. Use a new output directory. It receives one trace per attempt and
 a JSON report containing the task fixture hash and per-format counts.
+The runner writes the planned run IDs before the first model call and
+atomically updates the report after every finalized attempt. An interrupted
+campaign leaves `complete: false` and may have an additional trace for an
+attempt that did not make it into the report. Cost totals and cost per
+resolution are available only for a complete campaign.
 
 ### Choosing the experiment
 

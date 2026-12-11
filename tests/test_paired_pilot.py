@@ -33,6 +33,8 @@ class PairedPilotTests(unittest.IsolatedAsyncioTestCase):
             )
             report = await run_paired_pilot(lambda: MockModel(next(scripts)), output, prices=prices)
             self.assertEqual(report, json.loads((output / "report.json").read_text()))
+            self.assertTrue(report["complete"])
+            self.assertEqual(report["planned_run_ids"], [row["run_id"] for row in report["attempts"]])
             self.assertEqual(prices.read_bytes(), (output / "prices.json").read_bytes())
             self.assertEqual(len(TASKS), report["per_format"]["whole-file"]["resolved"])
             self.assertEqual(0, report["per_format"]["search-replace"]["resolved"])
@@ -48,6 +50,31 @@ class PairedPilotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("run_manifest", manifest["type"])
             with self.assertRaises(FileExistsError):
                 await run_paired_pilot(lambda: MockModel(()), output)
+
+    async def test_interruption_keeps_the_plan_and_completed_attempts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "campaign"
+            prices = Path(directory) / "prices.json"
+            prices.write_text(
+                '{"schema_version":1,"as_of":"2026-01-01","models":{}}', encoding="utf-8"
+            )
+
+            def factory():
+                saved = json.loads((output / "report.json").read_text(encoding="utf-8"))
+                self.assertFalse(saved["complete"])
+                if saved["attempts"]:
+                    raise KeyboardInterrupt()
+                return MockModel(_script(TASKS[0], "whole-file", "correct"))
+
+            with self.assertRaises(KeyboardInterrupt):
+                await run_paired_pilot(factory, output, prices=prices)
+
+            saved = json.loads((output / "report.json").read_text(encoding="utf-8"))
+            self.assertFalse(saved["complete"])
+            self.assertEqual(2 * len(TASKS), len(saved["planned_run_ids"]))
+            self.assertEqual([saved["planned_run_ids"][0]], [row["run_id"] for row in saved["attempts"]])
+            self.assertIsNone(saved["per_arm"]["whole-file"]["estimated_total_usd"])
+            self.assertEqual(0, saved["per_arm"]["search-replace"]["attempted"])
 
 
 class PilotCommandTests(unittest.TestCase):
