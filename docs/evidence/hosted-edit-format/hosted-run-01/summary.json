@@ -1,0 +1,19 @@
+{
+  "cost_basis": "CLI-reported list estimate, not invoice",
+  "per_arm": {
+    "search-replace": {
+      "attempted": 6,
+      "cli_reported_list_cost_per_resolution_usd": "0.0424005333333333335",
+      "cli_reported_list_cost_usd": "0.254403200000000001",
+      "model_calls": 24,
+      "resolved": 6
+    },
+    "whole-file": {
+      "attempted": 6,
+      "cli_reported_list_cost_per_resolution_usd": "0.04299163333333333333333333333",
+      "cli_reported_list_cost_usd": "0.257949800000000000",
+      "model_calls": 24,
+      "resolved": 6
+    }
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "arm_config_version": 1,
+  "arms": {
+    "search-replace": {
+      "edit_format": "search-replace",
+      "history_window_turns": null,
+      "repo_map": false
+    },
+    "whole-file": {
+      "edit_format": "whole-file",
+      "history_window_turns": null,
+      "repo_map": false
+    }
+  },
+  "attempts": [
+    {
+      "agent_status": "completed",
+      "arm": "whole-file",
+      "edit_format": "whole-file",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "add.whole-file",
+      "task_id": "add",
+      "trace_file": "add.whole-file.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "search-replace",
+      "edit_format": "search-replace",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "add.search-replace",
+      "task_id": "add",
+      "trace_file": "add.search-replace.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "search-replace",
+      "edit_format": "search-replace",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "greet.search-replace",
+      "task_id": "greet",
+      "trace_file": "greet.search-replace.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "whole-file",
+      "edit_format": "whole-file",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "greet.whole-file",
+      "task_id": "greet",
+      "trace_file": "greet.whole-file.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "whole-file",
+      "edit_format": "whole-file",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "average.whole-file",
+      "task_id": "average",
+      "trace_file": "average.whole-file.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "search-replace",
+      "edit_format": "search-replace",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "average.search-replace",
+      "task_id": "average",
+      "trace_file": "average.search-replace.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "search-replace",
+      "edit_format": "search-replace",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "join_names.search-replace",
+      "task_id": "join_names",
+      "trace_file": "join_names.search-replace.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "whole-file",
+      "edit_format": "whole-file",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "join_names.whole-file",
+      "task_id": "join_names",
+      "trace_file": "join_names.whole-file.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "whole-file",
+      "edit_format": "whole-file",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "is_even.whole-file",
+      "task_id": "is_even",
+      "trace_file": "is_even.whole-file.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "search-replace",
+      "edit_format": "search-replace",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "is_even.search-replace",
+      "task_id": "is_even",
+      "trace_file": "is_even.search-replace.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "search-replace",
+      "edit_format": "search-replace",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "clamp.search-replace",
+      "task_id": "clamp",
+      "trace_file": "clamp.search-replace.jsonl",
+      "turns": 4
+    },
+    {
+      "agent_status": "completed",
+      "arm": "whole-file",
+      "edit_format": "whole-file",
+      "proposal_staged": true,
+      "resolved": true,
+      "run_id": "clamp.whole-file",
+      "task_id": "clamp",
+      "trace_file": "clamp.whole-file.jsonl",
+      "turns": 4
+    }
+  ],
+  "complete": true,
+  "experiment": "edit-format",
+  "fixture_version": "1",
+  "fixtures_sha256": "709b758a9ca5140c3d808bd3511a3ef0d409f880ded5d6e07277644d32d3d41c",
+  "max_turns": 4,
+  "model_id": "claude-code/claude-sonnet-5-5",
+  "per_arm": {
+    "search-replace": {
+      "attempted": 6,
+      "resolved": 6
+    },
+    "whole-file": {
+      "attempted": 6,
+      "resolved": 6
+    }
+  },
+  "per_format": {
+    "search-replace": {
+      "attempted": 6,
+      "resolved": 6
+    },
+    "whole-file": {
+      "attempted": 6,
+      "resolved": 6
+    }
+  },
+  "planned_run_ids": [
+    "add.whole-file",
+    "add.search-replace",
+    "greet.search-replace",
+    "greet.whole-file",
+    "average.whole-file",
+    "average.search-replace",
+    "join_names.search-replace",
+    "join_names.whole-file",
+    "is_even.whole-file",
+    "is_even.search-replace",
+    "clamp.search-replace",
+    "clamp.whole-file"
+  ],
+  "schema_version": 1,
+  "scorer": "python_ast_equality"
+}
