@@ -1,10 +1,12 @@
 # Anvil
 
-**An eval-driven terminal coding agent: every major design choice is tested for what it does to task success, cost, and safety.**
+**A terminal coding-agent harness for Python repositories with reviewable edits and reproducible evaluations.**
 
-Anvil saves a proposed edit as a checkpoint and pauses for review. Resume the activity to inspect the diff and decide whether to apply it. Run traces record the configuration, tool calls, and reported model usage. The offline evaluation pilot exercises the proposal flow and the scorer with fixed controls.
+Anvil stages edits as checkpoints so you can inspect the diff, approve or reject it, and undo an applied change. Traces record the run configuration, tool calls, and reported model usage.
 
-Anvil is a transparent, hackable **coding-agent harness** for Python repositories: it owns the agent loop, tool boundaries, traces, and experiment controls while letting model providers plug in behind an adapter. Its research contribution is the evidence around the agent: controlled ablations of edit formats, repository context, and history compaction, with **cost per resolved issue** as the headline efficiency measure and resolve rate as the quality guardrail.
+## Results
+
+In a hosted Sonnet 5.5 pilot, whole-file editing and search-and-replace each resolved **6 of 6 synthetic Python tasks** within four turns. The run used **48 Claude Code calls**. The CLI reported an estimated total list cost of **$0.51**. The sample shows both formats working on the selected tasks and is too small to rank them. [Protocol, traces, and cost breakdown](docs/evidence/hosted-edit-format/README.md)
 
 ## Run the offline demo
 
@@ -67,9 +69,6 @@ pilot compares model proposals on those tasks and requires a provider key.
 See the [evaluation plan](docs/EVALUATION_PLAN.md#paired-model-pilot) for the
 command, scoring rules, and artifact format.
 
-The [recorded Sonnet 5.5 pilot](docs/evidence/hosted-edit-format/README.md) shows
-per-task outcomes and list-price estimates for both edit formats using Claude Code.
-
 ### Estimate the API cost of a trace
 
 Run `anvil cost --trace PATH --run-id ID --prices prices.json` with a dated
@@ -125,11 +124,3 @@ See the [threat model](docs/THREAT_MODEL.md) for the isolation limits.
 - [Portfolio plan](docs/PORTFOLIO.md): demo, evidence artifacts, and résumé wording templates.
 - [Contributing](CONTRIBUTING.md): branch, test, review, and evidence workflow.
 - [Framework decision](docs/decisions/0001-agent-framework-boundary.md): why Anvil keeps its own loop.
-
-## Why this is a strong project
-
-Most coding-agent demos show a successful run. Anvil is designed to show **which design choices caused success, what they cost, and how failures are contained**. A well-measured null result is useful; an unsupported claim that an agent is cheaper or safer is not.
-
-The available evidence is from scripted offline controls, unit tests, and the
-Docker smoke run. A live task-resolution baseline and cost comparison still
-require hosted runs with a pinned model, fixed tasks, and a dated rate table.

@@ -8,7 +8,7 @@ Recorded on 2026-12-10 with Claude Sonnet 5.5 through Claude Code 2.1.337. Both 
 | Search and replace | 6/6 | 24 | $0.25440 | $0.04240 |
 | Total | 12/12 attempts | 48 | $0.51235 | |
 
-The signed-in Claude Code CLI reported these estimates with `costBasis=list`. The dollar amounts are estimated at list prices. They do not represent charges on a subscription invoice.
+The signed-in Claude Code CLI reported list-price estimates (`costBasis=list`). Actual charges depend on the account's billing arrangement.
 
 ## Method
 
