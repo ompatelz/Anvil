@@ -66,7 +66,7 @@ def build_arms(
         raise ValueError("edit formats can only be chosen for the edit-format experiment")
     if experiment == "repo-map":
         return (Arm("repo-map-off", edit_format), Arm("repo-map-on", edit_format, repo_map=True))
-    if history_window is None or isinstance(history_window, bool) or history_window < 1:
+    if type(history_window) is not int or history_window < 1:
         raise ValueError("the history experiment needs a positive history window")
     return (
         Arm("history-full", edit_format),

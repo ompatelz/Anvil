@@ -45,6 +45,61 @@ class WorkspaceToolsTests(unittest.TestCase):
         self.assertIn("secret files is blocked", result.output)
         self.assertNotIn("TOKEN", result.output)
 
+    def test_blocks_git_metadata_for_every_read_tool(self) -> None:
+        (self.root / ".git").mkdir()
+        (self.root / ".git" / "config").write_text("url = https://tok@example.com/r", encoding="utf-8")
+        for name, arguments in (
+            ("read_file", {"path": ".git/config"}),
+            ("list_dir", {"path": ".git"}),
+            ("grep", {"query": "tok", "path": ".git"}),
+        ):
+            with self.subTest(name):
+                result = self.tools.execute(name, arguments)
+                self.assertFalse(result.ok)
+                self.assertNotIn("tok@", result.output)
+
+    def test_git_metadata_is_blocked_in_any_case_and_via_dotdot(self) -> None:
+        (self.root / ".git").mkdir()
+        (self.root / ".git" / "config").write_text("tok", encoding="utf-8")
+        for path in (".GIT/config", ".Git/config", "src/../.git/config"):
+            with self.subTest(path):
+                self.assertFalse(self.tools.execute("read_file", {"path": path}).ok)
+
+    def test_links_to_outside_the_workspace_are_not_followed(self) -> None:
+        import os
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as outside:
+            Path(outside, "loot.txt").write_text("OUTSIDE", encoding="utf-8")
+            link = self.root / "link"
+            try:
+                os.symlink(outside, link, target_is_directory=True)
+            except OSError:  # no symlink privilege on Windows: a junction needs none
+                made = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), outside], capture_output=True
+                )
+                if made.returncode != 0:
+                    self.skipTest("cannot create a symlink or junction here")
+            for name, arguments in (
+                ("read_file", {"path": "link/loot.txt"}),
+                ("list_dir", {"path": "link"}),
+            ):
+                with self.subTest(name):
+                    result = self.tools.execute(name, arguments)
+                    self.assertFalse(result.ok)
+                    self.assertNotIn("OUTSIDE", result.output)
+            self.assertNotIn("OUTSIDE", self.tools.execute("grep", {"query": "OUTSIDE"}).output)
+            (os.unlink if link.is_symlink() else os.rmdir)(link)  # the link only, never the target
+
+    def test_output_is_bounded_and_oversized_files_refused(self) -> None:
+        tools = WorkspaceTools(self.root, max_output_chars=50)
+        (self.root / "big.txt").write_text("x" * 500, encoding="utf-8")
+        result = tools.execute("read_file", {"path": "big.txt"})
+        self.assertLessEqual(len(result.output), 50 + len("\n[output truncated]"))
+        self.assertTrue(result.output.endswith("[output truncated]"))
+        (self.root / "huge.txt").write_bytes(b"x" * 256_001)
+        self.assertFalse(tools.execute("read_file", {"path": "huge.txt"}).ok)
+
     def test_blocks_paths_beneath_likely_secret_directory(self) -> None:
         secret_dir = self.root / "secrets"
         secret_dir.mkdir()
@@ -233,6 +288,31 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ).run("Inspect the workspace")
 
             self.assertEqual("max_tool_calls", result.status)
+
+    async def test_unexpected_tool_exception_is_a_tool_error_not_a_crash(self) -> None:
+        class ExplodingTools(WorkspaceTools):
+            def execute(self, name, arguments, *, run_id=None):
+                raise RuntimeError("secret-detail")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            model = MockModel(
+                responses=(
+                    ModelResponse(tool_calls=(ToolCall("c1", "list_dir", {}),)),
+                    ModelResponse(content="done"),
+                )
+            )
+            trace_path = root / "trace.jsonl"
+            result = await Agent(
+                model=model, tools=ExplodingTools(root), trace=JsonlTrace(trace_path)
+            ).run("Inspect")
+
+            events = [json.loads(line) for line in trace_path.read_text("utf-8").splitlines()]
+            tool_result = next(e for e in events if e["type"] == "tool_result")
+            self.assertEqual("completed", result.status)
+            self.assertFalse(tool_result["data"]["ok"])
+            self.assertNotIn("secret-detail", tool_result["data"]["output"])
+            self.assertEqual("run_finished", events[-1]["type"])
 
 
 if __name__ == "__main__":

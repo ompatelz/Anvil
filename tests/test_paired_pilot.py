@@ -276,3 +276,13 @@ class ExperimentFlagTests(unittest.TestCase):
         ):
             with self.subTest(flags), self.assertRaises(SystemExit), patch("sys.stderr"):
                 self.run_cli(*flags)
+
+
+class BuildArmsTests(unittest.TestCase):
+    def test_history_window_must_be_a_positive_integer(self) -> None:
+        from anvil.paired_pilot import build_arms
+
+        for bad in (0, -1, True, 2.5, "3"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                build_arms("history", history_window=bad)
+        self.assertEqual("history-last-2", build_arms("history", history_window=2)[1].name)

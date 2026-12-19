@@ -137,6 +137,6 @@ class LangChainModel:
         usage = {
             key: value
             for key in ("input_tokens", "output_tokens", "total_tokens")
-            if isinstance((value := metadata.get(key)), int)
+            if type(value := metadata.get(key)) is int
         }
         return usage or None

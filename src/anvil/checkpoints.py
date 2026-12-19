@@ -20,6 +20,10 @@ from .unified_diff import apply_unified_diff
 
 CheckpointStatus = Literal["pending", "approved", "applied", "rejected", "stale", "undone"]
 _MAX_FILE_BYTES = 256_000
+_WINDOWS_DEVICE_NAMES = {
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10)),
+}
 
 
 class CheckpointError(ValueError):
@@ -198,20 +202,24 @@ class CheckpointStore:
 
     def diff(self, checkpoint_id: str) -> str:
         checkpoint = self.get(checkpoint_id)
-        before = checkpoint.base_content.decode("utf-8").splitlines()
-        after = checkpoint.proposed_content.decode("utf-8").splitlines()
+        before = checkpoint.base_content.decode("utf-8").replace("\r\n", "\n").splitlines(True)
+        after = checkpoint.proposed_content.decode("utf-8").replace("\r\n", "\n").splitlines(True)
         diff_lines = list(
             difflib.unified_diff(
                 before,
                 after,
                 fromfile=f"a/{checkpoint.path}" if checkpoint.base_exists else "/dev/null",
                 tofile=f"b/{checkpoint.path}",
-                lineterm="",
+                lineterm="\n",
             )
         )
         if not diff_lines:
             return "(empty diff)\n"
-        return "\n".join(diff_lines) + "\n"
+        # Only a side's final line can lack its newline; mark it as git does.
+        return "".join(
+            line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+            for line in diff_lines
+        )
 
     def approve_and_apply(self, checkpoint_id: str, *, confirmed: bool) -> Checkpoint:
         checkpoint = self.get(checkpoint_id)
@@ -347,15 +355,21 @@ class CheckpointStore:
         relative = Path(raw_path)
         if relative.is_absolute() or any(part in {"..", "."} for part in relative.parts):
             raise CheckpointError("path must stay beneath the workspace")
-        if any(part.casefold() in {".anvil", ".git", ".venv", "node_modules"} for part in relative.parts):
-            raise CheckpointError("editing Anvil metadata or generated directories is blocked")
-        if any(self._is_sensitive_name(part) for part in relative.parts):
-            raise CheckpointError("editing likely secret files is blocked")
+        if any(":" in part or part != part.rstrip(". ") for part in relative.parts):
+            raise CheckpointError("path components may not contain ':' or end in '.' or a space")
+        if os.name == "nt" and any(
+            part.split(".")[0].casefold() in _WINDOWS_DEVICE_NAMES for part in relative.parts
+        ):
+            raise CheckpointError("reserved device names are blocked")
+        self._check_parts(relative.parts)
         target = self.workspace / relative
         try:
-            target.resolve(strict=not allow_missing).relative_to(self.workspace)
+            resolved = target.resolve(strict=not allow_missing)
+            resolved_parts = resolved.relative_to(self.workspace).parts
         except (OSError, ValueError) as exc:
             raise CheckpointError("path escapes the workspace or its parent is missing") from exc
+        # The OS may alias names (8.3 short names, case folding), so check the real path too.
+        self._check_parts(resolved_parts)
         current = self.workspace
         for part in relative.parts:
             current = current / part
@@ -368,6 +382,12 @@ class CheckpointStore:
         if allow_missing and not target.parent.is_dir():
             raise CheckpointError("parent directory must already exist")
         return target
+
+    def _check_parts(self, parts: tuple[str, ...]) -> None:
+        if any(part.casefold() in {".anvil", ".git", ".venv", "node_modules"} for part in parts):
+            raise CheckpointError("editing Anvil metadata or generated directories is blocked")
+        if any(self._is_sensitive_name(part) for part in parts):
+            raise CheckpointError("editing likely secret files is blocked")
 
     def _checkpoint_path(self, checkpoint_id: str) -> Path:
         try:
@@ -408,18 +428,19 @@ class CheckpointStore:
             ],
         }
         destination = self.directory / f"{checkpoint.checkpoint_id}.json"
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=self.directory, prefix=".checkpoint-", delete=False
-        ) as stream:
-            temp_name = stream.name
-            json.dump(payload, stream, ensure_ascii=False, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
+        temp_name: str | None = None
         try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.directory, prefix=".checkpoint-", delete=False
+            ) as stream:
+                temp_name = stream.name
+                json.dump(payload, stream, ensure_ascii=False, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
             os.replace(temp_name, destination)
         finally:
-            if os.path.exists(temp_name):
+            if temp_name is not None and os.path.exists(temp_name):
                 os.unlink(temp_name)
 
     @staticmethod

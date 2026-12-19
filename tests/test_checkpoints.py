@@ -26,6 +26,23 @@ class CheckpointStoreTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_diff_marks_a_missing_final_newline(self) -> None:
+        self.target.write_bytes(b"one\ntwo")
+        checkpoint = self.store.stage("app.py", "one\ntwo\n")
+
+        self.assertEqual(
+            "--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,2 @@\n one\n-two\n"
+            "\\ No newline at end of file\n+two\n",
+            self.store.diff(checkpoint.checkpoint_id),
+        )
+
+    def test_failed_save_leaves_no_temp_file(self) -> None:
+        with patch("anvil.checkpoints.json.dump", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.store.stage("app.py", "print('after')\n")
+
+        self.assertEqual([], list((self.root / ".anvil" / "checkpoints").iterdir()))
+
     def test_staging_persists_diff_without_changing_workspace(self) -> None:
         checkpoint = self.store.stage("app.py", "print('after')\n", run_id="run-1")
 

@@ -45,7 +45,8 @@ CONTAINER_ENV: tuple[tuple[str, str], ...] = (
 )
 SNAPSHOT_ENTRIES: tuple[str, ...] = ("pyproject.toml", "src", "tests")
 _SNAPSHOT_SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
-_SNAPSHOT_SKIP_SUFFIXES = {".pyc", ".pyo"}
+_SNAPSHOT_SKIP_SUFFIXES = {".pyc", ".pyo", ".pem", ".key", ".p12", ".pfx", ".keystore"}
+_SNAPSHOT_SKIP_NAMES = {".netrc", "id_rsa", "id_ed25519"}
 _IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]{0,120}(:[A-Za-z0-9._-]{1,128})?$")
 _UNSAFE_MOUNT_CHARS = {",", '"', "'", "\n", "\r", "="}
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -211,7 +212,13 @@ def create_snapshot(workspace: Path, destination: Path, limits: SandboxLimits) -
         if src.is_dir():
             dst.mkdir()
             for child in sorted(src.iterdir()):
-                if child.name in _SNAPSHOT_SKIP_DIRS or child.suffix in _SNAPSHOT_SKIP_SUFFIXES:
+                if (
+                    child.name in _SNAPSHOT_SKIP_DIRS
+                    or child.suffix.casefold() in _SNAPSHOT_SKIP_SUFFIXES
+                    or child.name.casefold() in _SNAPSHOT_SKIP_NAMES
+                    or child.name.casefold() == ".env"
+                    or child.name.casefold().startswith(".env.")
+                ):
                     continue
                 copy_tree(child, dst / child.name)
         elif src.is_file():

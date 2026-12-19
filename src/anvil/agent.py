@@ -13,7 +13,7 @@ from typing import Literal
 from .history import window_history
 from .manifest import build_run_manifest
 from .models import Message, Model, ToolCall
-from .tools import SEARCH_REPLACE_TOOL, UNIFIED_DIFF_TOOL, WorkspaceTools
+from .tools import SEARCH_REPLACE_TOOL, UNIFIED_DIFF_TOOL, ToolOutcome, WorkspaceTools
 from .trace import JsonlTrace
 
 
@@ -289,9 +289,12 @@ class Agent:
                     model=self.model.model_name,
                     data={"turn": turn, **self._tool_call_data(call)},
                 )
-                outcome = await asyncio.to_thread(
-                    self.tools.execute, call.name, call.arguments, run_id=run_id
-                )
+                try:
+                    outcome = await asyncio.to_thread(
+                        self.tools.execute, call.name, call.arguments, run_id=run_id
+                    )
+                except Exception as exc:  # keep the trace complete; never echo exception text
+                    outcome = ToolOutcome(f"{type(exc).__name__}: tool failed unexpectedly", False)
                 if not outcome.ok:
                     metrics["tool_errors"] = int(metrics["tool_errors"]) + 1
                 self.trace.emit(
