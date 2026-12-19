@@ -45,6 +45,19 @@ class WorkspaceToolsTests(unittest.TestCase):
         self.assertIn("secret files is blocked", result.output)
         self.assertNotIn("TOKEN", result.output)
 
+    def test_blocks_git_metadata_for_every_read_tool(self) -> None:
+        (self.root / ".git").mkdir()
+        (self.root / ".git" / "config").write_text("url = https://tok@example.com/r", encoding="utf-8")
+        for name, arguments in (
+            ("read_file", {"path": ".git/config"}),
+            ("list_dir", {"path": ".git"}),
+            ("grep", {"query": "tok", "path": ".git"}),
+        ):
+            with self.subTest(name):
+                result = self.tools.execute(name, arguments)
+                self.assertFalse(result.ok)
+                self.assertNotIn("tok@", result.output)
+
     def test_blocks_paths_beneath_likely_secret_directory(self) -> None:
         secret_dir = self.root / "secrets"
         secret_dir.mkdir()

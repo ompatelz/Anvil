@@ -403,6 +403,8 @@ class WorkspaceTools:
         relative = path.relative_to(self.root)
         if any(part.casefold() == ".anvil" for part in relative.parts):
             raise ValueError("access to Anvil's private run and checkpoint data is blocked")
+        if any(part.casefold() == ".git" for part in relative.parts):
+            raise ValueError("access to git metadata (config may hold credentials) is blocked")
         if any(self._is_sensitive_name(part) for part in relative.parts):
             raise ValueError("access to likely secret files is blocked")
 
