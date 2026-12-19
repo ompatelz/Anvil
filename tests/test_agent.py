@@ -89,7 +89,7 @@ class WorkspaceToolsTests(unittest.TestCase):
                     self.assertFalse(result.ok)
                     self.assertNotIn("OUTSIDE", result.output)
             self.assertNotIn("OUTSIDE", self.tools.execute("grep", {"query": "OUTSIDE"}).output)
-            os.rmdir(link)  # remove the link itself, never the target's contents
+            (os.unlink if link.is_symlink() else os.rmdir)(link)  # the link only, never the target
 
     def test_output_is_bounded_and_oversized_files_refused(self) -> None:
         tools = WorkspaceTools(self.root, max_output_chars=50)
