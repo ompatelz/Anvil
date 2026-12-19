@@ -408,18 +408,19 @@ class CheckpointStore:
             ],
         }
         destination = self.directory / f"{checkpoint.checkpoint_id}.json"
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=self.directory, prefix=".checkpoint-", delete=False
-        ) as stream:
-            temp_name = stream.name
-            json.dump(payload, stream, ensure_ascii=False, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
+        temp_name: str | None = None
         try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.directory, prefix=".checkpoint-", delete=False
+            ) as stream:
+                temp_name = stream.name
+                json.dump(payload, stream, ensure_ascii=False, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
             os.replace(temp_name, destination)
         finally:
-            if os.path.exists(temp_name):
+            if temp_name is not None and os.path.exists(temp_name):
                 os.unlink(temp_name)
 
     @staticmethod

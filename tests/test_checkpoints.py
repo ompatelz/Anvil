@@ -26,6 +26,13 @@ class CheckpointStoreTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_failed_save_leaves_no_temp_file(self) -> None:
+        with patch("anvil.checkpoints.json.dump", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.store.stage("app.py", "print('after')\n")
+
+        self.assertEqual([], list((self.root / ".anvil" / "checkpoints").iterdir()))
+
     def test_staging_persists_diff_without_changing_workspace(self) -> None:
         checkpoint = self.store.stage("app.py", "print('after')\n", run_id="run-1")
 
