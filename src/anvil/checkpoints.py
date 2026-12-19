@@ -20,7 +20,10 @@ from .unified_diff import apply_unified_diff
 
 CheckpointStatus = Literal["pending", "approved", "applied", "rejected", "stale", "undone"]
 _MAX_FILE_BYTES = 256_000
-_WINDOWS_DEVICE_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+_WINDOWS_DEVICE_NAMES = {
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10)),
+}
 
 
 class CheckpointError(ValueError):
@@ -354,10 +357,12 @@ class CheckpointStore:
             raise CheckpointError("path must stay beneath the workspace")
         if any(":" in part or part != part.rstrip(". ") for part in relative.parts):
             raise CheckpointError("path components may not contain ':' or end in '.' or a space")
-        if any(part.split(".")[0].casefold() in _WINDOWS_DEVICE_NAMES for part in relative.parts):
+        if os.name == "nt" and any(
+            part.split(".")[0].casefold() in _WINDOWS_DEVICE_NAMES for part in relative.parts
+        ):
             raise CheckpointError("reserved device names are blocked")
         self._check_parts(relative.parts)
-        target =self.workspace / relative
+        target = self.workspace / relative
         try:
             resolved = target.resolve(strict=not allow_missing)
             resolved_parts = resolved.relative_to(self.workspace).parts

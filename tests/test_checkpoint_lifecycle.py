@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,8 +95,7 @@ class LifecycleTests(unittest.TestCase):
             ".anvil./checkpoints/x",
             "app.py::$DATA",
             "app.py.",
-            "CON",
-            "nul.txt",
+            *(("CON", "nul.txt") if os.name == "nt" else ()),  # device names only exist on Windows
             "GIT~1/config",  # 8.3 short name; only an alias on Windows, so just must not be staged
         ):
             with self.subTest(bad), self.assertRaises(CheckpointError):
