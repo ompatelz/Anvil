@@ -198,20 +198,24 @@ class CheckpointStore:
 
     def diff(self, checkpoint_id: str) -> str:
         checkpoint = self.get(checkpoint_id)
-        before = checkpoint.base_content.decode("utf-8").splitlines()
-        after = checkpoint.proposed_content.decode("utf-8").splitlines()
+        before = checkpoint.base_content.decode("utf-8").replace("\r\n", "\n").splitlines(True)
+        after = checkpoint.proposed_content.decode("utf-8").replace("\r\n", "\n").splitlines(True)
         diff_lines = list(
             difflib.unified_diff(
                 before,
                 after,
                 fromfile=f"a/{checkpoint.path}" if checkpoint.base_exists else "/dev/null",
                 tofile=f"b/{checkpoint.path}",
-                lineterm="",
+                lineterm="\n",
             )
         )
         if not diff_lines:
             return "(empty diff)\n"
-        return "\n".join(diff_lines) + "\n"
+        # Only a side's final line can lack its newline; mark it as git does.
+        return "".join(
+            line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+            for line in diff_lines
+        )
 
     def approve_and_apply(self, checkpoint_id: str, *, confirmed: bool) -> Checkpoint:
         checkpoint = self.get(checkpoint_id)
