@@ -51,6 +51,9 @@ class ApplyTests(unittest.TestCase):
     def test_final_newline_state_is_preserved(self) -> None:
         self.assertEqual("a\nB", apply_unified_diff("a\nb", "@@ -2 +2 @@\n-b\n+B"))
 
+    def test_inserting_into_an_empty_file_ends_with_a_newline(self) -> None:
+        self.assertEqual("a\nb\n", apply_unified_diff("", "@@ -0,0 +1,2 @@\n+a\n+b"))
+
     def test_strict_rejections(self) -> None:
         bad = {
             "fuzz/offset": "@@ -2,2 +2,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n",

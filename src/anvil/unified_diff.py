@@ -30,7 +30,7 @@ def apply_unified_diff(text: str, diff: str) -> str:
     if len(rows) > MAX_DIFF_LINES:
         raise ValueError(f"diff exceeds {MAX_DIFF_LINES} lines")
 
-    final_newline = text.endswith("\n")
+    final_newline = text.endswith("\n") or not text  # a new file gets a trailing newline
     lines = text.removesuffix("\n").split("\n") if text else []
     out: list[str] = []
     cursor = 0  # index into `lines` of the next unconsumed original line
