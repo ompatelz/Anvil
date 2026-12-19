@@ -234,6 +234,31 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual("max_tool_calls", result.status)
 
+    async def test_unexpected_tool_exception_is_a_tool_error_not_a_crash(self) -> None:
+        class ExplodingTools(WorkspaceTools):
+            def execute(self, name, arguments, *, run_id=None):
+                raise RuntimeError("secret-detail")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            model = MockModel(
+                responses=(
+                    ModelResponse(tool_calls=(ToolCall("c1", "list_dir", {}),)),
+                    ModelResponse(content="done"),
+                )
+            )
+            trace_path = root / "trace.jsonl"
+            result = await Agent(
+                model=model, tools=ExplodingTools(root), trace=JsonlTrace(trace_path)
+            ).run("Inspect")
+
+            events = [json.loads(line) for line in trace_path.read_text("utf-8").splitlines()]
+            tool_result = next(e for e in events if e["type"] == "tool_result")
+            self.assertEqual("completed", result.status)
+            self.assertFalse(tool_result["data"]["ok"])
+            self.assertNotIn("secret-detail", tool_result["data"]["output"])
+            self.assertEqual("run_finished", events[-1]["type"])
+
 
 if __name__ == "__main__":
     unittest.main()
