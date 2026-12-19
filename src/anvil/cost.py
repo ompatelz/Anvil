@@ -44,6 +44,8 @@ def estimate_run(trace: Path, run_id: str, prices: Path) -> dict[str, object]:
     started = False
     with trace.open(encoding="utf-8") as stream:
         for line in stream:
+            if not line.strip():
+                continue
             event = json.loads(line)
             if not isinstance(event, dict):
                 raise ValueError("expected JSON objects in the trace")

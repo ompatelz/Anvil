@@ -52,3 +52,15 @@ class CostReportTests(unittest.TestCase):
         self.prices.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "finite and nonnegative"):
             estimate_run(self.trace.path, "selected", self.prices)
+
+    def test_blank_trace_lines_are_ignored(self):
+        self.emit("run_started")
+        self.emit("model_request")
+        self.emit("model_response", {"usage": {"input_tokens": 1, "output_tokens": 2}})
+        self.emit("run_finished")
+        with self.trace.path.open("a", encoding="utf-8") as stream:
+            stream.write("\n\n")
+        self.assertEqual(
+            "estimated_flat_token_rates",
+            estimate_run(self.trace.path, "selected", self.prices)["status"],
+        )
