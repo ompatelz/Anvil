@@ -85,6 +85,23 @@ class LifecycleTests(unittest.TestCase):
             with self.subTest(bad), self.assertRaises(CheckpointError):
                 self.store.get(bad)
 
+    def test_os_aliases_of_protected_names_are_blocked(self) -> None:
+        (self.root / ".git").mkdir()
+        (self.root / ".git" / "config").write_text("x\n", encoding="utf-8")
+        for bad in (
+            ".git./config",
+            ".git /config",
+            ".anvil./checkpoints/x",
+            "app.py::$DATA",
+            "app.py.",
+            "CON",
+            "nul.txt",
+            "GIT~1/config",  # 8.3 short name; only an alias on Windows, so just must not be staged
+        ):
+            with self.subTest(bad), self.assertRaises(CheckpointError):
+                self.store.stage(bad, "x\n")
+        self.assertEqual("x\n", (self.root / ".git" / "config").read_text(encoding="utf-8"))
+
     def test_blocked_paths(self) -> None:
         (self.root / "sub").mkdir()
         for bad in ("../x.py", "/abs.py", ".git/config", "sub/.env", "my_secret.txt", "", "a/b/c.py", "."):

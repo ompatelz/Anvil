@@ -20,6 +20,7 @@ from .unified_diff import apply_unified_diff
 
 CheckpointStatus = Literal["pending", "approved", "applied", "rejected", "stale", "undone"]
 _MAX_FILE_BYTES = 256_000
+_WINDOWS_DEVICE_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
 class CheckpointError(ValueError):
@@ -351,15 +352,19 @@ class CheckpointStore:
         relative = Path(raw_path)
         if relative.is_absolute() or any(part in {"..", "."} for part in relative.parts):
             raise CheckpointError("path must stay beneath the workspace")
-        if any(part.casefold() in {".anvil", ".git", ".venv", "node_modules"} for part in relative.parts):
-            raise CheckpointError("editing Anvil metadata or generated directories is blocked")
-        if any(self._is_sensitive_name(part) for part in relative.parts):
-            raise CheckpointError("editing likely secret files is blocked")
-        target = self.workspace / relative
+        if any(":" in part or part != part.rstrip(". ") for part in relative.parts):
+            raise CheckpointError("path components may not contain ':' or end in '.' or a space")
+        if any(part.split(".")[0].casefold() in _WINDOWS_DEVICE_NAMES for part in relative.parts):
+            raise CheckpointError("reserved device names are blocked")
+        self._check_parts(relative.parts)
+        target =self.workspace / relative
         try:
-            target.resolve(strict=not allow_missing).relative_to(self.workspace)
+            resolved = target.resolve(strict=not allow_missing)
+            resolved_parts = resolved.relative_to(self.workspace).parts
         except (OSError, ValueError) as exc:
             raise CheckpointError("path escapes the workspace or its parent is missing") from exc
+        # The OS may alias names (8.3 short names, case folding), so check the real path too.
+        self._check_parts(resolved_parts)
         current = self.workspace
         for part in relative.parts:
             current = current / part
@@ -372,6 +377,12 @@ class CheckpointStore:
         if allow_missing and not target.parent.is_dir():
             raise CheckpointError("parent directory must already exist")
         return target
+
+    def _check_parts(self, parts: tuple[str, ...]) -> None:
+        if any(part.casefold() in {".anvil", ".git", ".venv", "node_modules"} for part in parts):
+            raise CheckpointError("editing Anvil metadata or generated directories is blocked")
+        if any(self._is_sensitive_name(part) for part in parts):
+            raise CheckpointError("editing likely secret files is blocked")
 
     def _checkpoint_path(self, checkpoint_id: str) -> Path:
         try:
