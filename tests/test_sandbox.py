@@ -198,6 +198,18 @@ class SandboxTests(unittest.TestCase):
         self.assertTrue(noisy.output_truncated)
         self.assertLessEqual(len(noisy.stdout) + len(noisy.stderr), 1000)
 
+    def test_real_executor_output_at_the_limit_is_not_truncated(self) -> None:
+        import sys
+
+        exact = subprocess_executor(
+            [sys.executable, "-c", "import sys; sys.stdout.write('x' * 100); sys.exit(3)"],
+            timeout=20,
+            max_output_bytes=100,
+        )
+        self.assertFalse(exact.output_truncated)
+        self.assertFalse(exact.timed_out)
+        self.assertEqual((3, 100), (exact.returncode, len(exact.stdout)))
+
 
 class TestCommandCliTests(unittest.TestCase):
     def run_cli(self, argv):
