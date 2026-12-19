@@ -58,6 +58,48 @@ class WorkspaceToolsTests(unittest.TestCase):
                 self.assertFalse(result.ok)
                 self.assertNotIn("tok@", result.output)
 
+    def test_git_metadata_is_blocked_in_any_case_and_via_dotdot(self) -> None:
+        (self.root / ".git").mkdir()
+        (self.root / ".git" / "config").write_text("tok", encoding="utf-8")
+        for path in (".GIT/config", ".Git/config", "src/../.git/config"):
+            with self.subTest(path):
+                self.assertFalse(self.tools.execute("read_file", {"path": path}).ok)
+
+    def test_links_to_outside_the_workspace_are_not_followed(self) -> None:
+        import os
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as outside:
+            Path(outside, "loot.txt").write_text("OUTSIDE", encoding="utf-8")
+            link = self.root / "link"
+            try:
+                os.symlink(outside, link, target_is_directory=True)
+            except OSError:  # no symlink privilege on Windows: a junction needs none
+                made = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), outside], capture_output=True
+                )
+                if made.returncode != 0:
+                    self.skipTest("cannot create a symlink or junction here")
+            for name, arguments in (
+                ("read_file", {"path": "link/loot.txt"}),
+                ("list_dir", {"path": "link"}),
+            ):
+                with self.subTest(name):
+                    result = self.tools.execute(name, arguments)
+                    self.assertFalse(result.ok)
+                    self.assertNotIn("OUTSIDE", result.output)
+            self.assertNotIn("OUTSIDE", self.tools.execute("grep", {"query": "OUTSIDE"}).output)
+            os.rmdir(link)  # remove the link itself, never the target's contents
+
+    def test_output_is_bounded_and_oversized_files_refused(self) -> None:
+        tools = WorkspaceTools(self.root, max_output_chars=50)
+        (self.root / "big.txt").write_text("x" * 500, encoding="utf-8")
+        result = tools.execute("read_file", {"path": "big.txt"})
+        self.assertLessEqual(len(result.output), 50 + len("\n[output truncated]"))
+        self.assertTrue(result.output.endswith("[output truncated]"))
+        (self.root / "huge.txt").write_bytes(b"x" * 256_001)
+        self.assertFalse(tools.execute("read_file", {"path": "huge.txt"}).ok)
+
     def test_blocks_paths_beneath_likely_secret_directory(self) -> None:
         secret_dir = self.root / "secrets"
         secret_dir.mkdir()

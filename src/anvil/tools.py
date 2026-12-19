@@ -354,12 +354,12 @@ class WorkspaceTools:
                 name
                 for name in directories
                 if name not in _IGNORED_DIRECTORIES
-                and not (Path(current) / name).is_symlink()
+                and not is_link(Path(current) / name)
                 and not self._is_sensitive(Path(current) / name)
             )
             for name in sorted(names, key=str.casefold):
                 path = Path(current) / name
-                if path.is_symlink() or self._is_sensitive(path):
+                if is_link(path) or self._is_sensitive(path):
                     continue
                 files.append(path)
         return files
