@@ -6,9 +6,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from anvil.cli import main
 from anvil.sandbox import (
+    CONTAINER_ENV,
     DEFAULT_IMAGE,
     ExecResult,
     SandboxError,
@@ -197,6 +199,25 @@ class SandboxTests(unittest.TestCase):
         )
         self.assertTrue(noisy.output_truncated)
         self.assertLessEqual(len(noisy.stdout) + len(noisy.stderr), 1000)
+
+    def test_snapshot_skips_nested_secret_files(self) -> None:
+        for name in (".env", ".env.local", "id_rsa", "server.PEM"):
+            (self.root / "tests" / name).write_text("secret", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as dest:
+            create_snapshot(self.root, Path(dest), SandboxLimits())
+            copied = sorted(p.name for p in Path(dest).rglob("*") if p.is_file())
+        self.assertEqual(["__init__.py", "pyproject.toml", "test_a.py"], copied)
+
+    def test_container_gets_only_the_fixed_environment(self) -> None:
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "sk-host-secret"}):
+            command = build_run_command(
+                snapshot_dir=self.root, image="anvil-test-runner:py312",
+                container_name="c", limits=SandboxLimits(),
+            )
+        self.assertNotIn("--env-file", command)
+        self.assertNotIn("sk-host-secret", " ".join(command))
+        passed = [command[i + 1] for i, a in enumerate(command) if a == "--env"]
+        self.assertEqual([f"{k}={v}" for k, v in CONTAINER_ENV], passed)
 
     def test_real_executor_output_at_the_limit_is_not_truncated(self) -> None:
         import sys
