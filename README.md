@@ -27,7 +27,8 @@ Review and control a staged change from the workspace root:
 
 ```powershell
 anvil checkpoint list
-anvil checkpoint show CHECKPOINT_ID
+anvil checkpoint show CHECKPOINT_ID   # diff; a side without a final newline gets "\ No newline at end of file"
+anvil checkpoint approve CHECKPOINT_ID   # shows the diff and asks y/N before applying a standalone checkpoint
 anvil resume ACTIVITY_ID
 # or reject a standalone checkpoint directly
 anvil checkpoint reject CHECKPOINT_ID
@@ -38,6 +39,8 @@ anvil checkpoint undo CHECKPOINT_ID
 `anvil resume` reloads the activity from the local LangGraph SQLite checkpointer, shows the diff, and requires an interactive `y`/`yes` before applying. A no response rejects the proposal. Applying is refused if the target file changed after it was staged. `anvil checkpoint approve CHECKPOINT_ID` remains available for standalone checkpoints, but model-run approvals should use `resume` so the activity state advances too.
 
 The activity pauses after the model/tool loop has completed; resuming continues its approval/apply lifecycle without rerunning the model. `.anvil/activities.sqlite` stores activity state, while `.anvil/checkpoints/` stores the original and proposed file contents for review and undo. Keep both ignored local paths private and never commit them. Proposed edit contents are redacted from the new tool-call trace fields.
+
+Other `anvil` run flags (see `anvil --help`): `--max-turns N` (model calls per run, default 8), `--model-timeout SECONDS` (per call, default 120), `--history-window N` (send only the system prompt, the task and the last N complete turns; omitted turns are recorded in the trace) and `--repo-map`. The read-only tools (`list_dir`, `read_file`, `grep`) refuse paths outside the workspace, `.anvil`, `.git`, likely secret files, and symlinks or Windows junctions that leave the workspace.
 
 ### Edit-format variants
 
@@ -106,7 +109,7 @@ Image and dependency strategy: the image is `python:3.12-slim` plus the packages
 
 What each run does:
 
-- Copies only `pyproject.toml`, `src/` and `tests/` (no symlinks; bounded size) into a fresh temp snapshot and bind-mounts it **read-only** at `/workspace`. `.git`, `.env`, `.anvil/` checkpoints and traces, and everything else in the checkout are never visible to the container.
+- Copies only `pyproject.toml`, `src/` and `tests/` (no symlinks; bounded size) into a fresh temp snapshot and bind-mounts it **read-only** at `/workspace`. `.git`, `.env`, `.anvil/` checkpoints and traces, and everything else in the checkout are never visible to the container. Secret-looking files nested inside `src/` or `tests/` (`.env`, `.env.*`, `.netrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`) are also left out of the snapshot.
 - `--network none`, `--read-only` root, non-root user `65534`, `--cap-drop ALL`, `no-new-privileges`, `--pids-limit 256`, `--memory 1g` (swap disabled), `--cpus 2`, `nofile` ulimit, `--pull=never`, and a 256 MiB `noexec` tmpfs at `/tmp` as the only writable path.
 - No environment variables or credentials are passed (only four fixed `PYTHON*`/`HOME` values); no `.env` file, Docker socket, or host path other than the snapshot is mounted.
 - 300 s wall-clock timeout and a 256 KiB output cap enforced by the host. On either limit the container is force-removed. Output is shown with control characters replaced.
